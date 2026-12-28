@@ -79,6 +79,17 @@ class OrquestracaoServiceTest {
     }
 
     @Test
+    void fim_da_devolucao_nao_aparece_como_erro() {
+        Evento evento = new Evento();
+        evento.registrar(OrigemEvento.PEDIDO_SERVICE, StatusSaga.ROLLBACK_PENDENTE, "Devolução solicitada.", null);
+
+        orquestracaoService.finalizarComFalha(evento);
+
+        assertThat(evento.getHistorico().getLast().mensagem()).isEqualTo("Devolução concluída.");
+        verify(sagaProducer).enviar(evento, Topico.NOTIFICAR_FIM);
+    }
+
+    @Test
     void finaliza_com_falha_notificando_o_pedido() {
         Evento evento = new Evento();
 

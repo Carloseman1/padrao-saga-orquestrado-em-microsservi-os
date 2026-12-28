@@ -4,6 +4,7 @@ import static com.livraria.orquestrador.saga.OrigemEvento.ESTOQUE_SERVICE;
 import static com.livraria.orquestrador.saga.OrigemEvento.FISCAL_SERVICE;
 import static com.livraria.orquestrador.saga.OrigemEvento.ORQUESTRADOR;
 import static com.livraria.orquestrador.saga.OrigemEvento.PAGAMENTO_SERVICE;
+import static com.livraria.orquestrador.saga.OrigemEvento.PEDIDO_SERVICE;
 import static com.livraria.orquestrador.saga.OrigemEvento.VALIDACAO_LIVRO_SERVICE;
 import static com.livraria.orquestrador.saga.StatusSaga.FALHA;
 import static com.livraria.orquestrador.saga.StatusSaga.ROLLBACK_PENDENTE;
@@ -30,6 +31,11 @@ class TransicaoSagaTest {
         assertThat(TransicaoSaga.proximoTopico(ESTOQUE_SERVICE, ROLLBACK_PENDENTE)).isEqualTo(Topico.ESTOQUE_FALHA);
         assertThat(TransicaoSaga.proximoTopico(PAGAMENTO_SERVICE, ROLLBACK_PENDENTE)).isEqualTo(Topico.PAGAMENTO_FALHA);
         assertThat(TransicaoSaga.proximoTopico(FISCAL_SERVICE, ROLLBACK_PENDENTE)).isEqualTo(Topico.NFE_FALHA);
+    }
+
+    @Test
+    void devolucao_comeca_cancelando_a_nfe() {
+        assertThat(TransicaoSaga.proximoTopico(PEDIDO_SERVICE, ROLLBACK_PENDENTE)).isEqualTo(Topico.NFE_FALHA);
     }
 
     @Test
