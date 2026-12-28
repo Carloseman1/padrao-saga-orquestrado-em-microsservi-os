@@ -14,11 +14,10 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import com.livraria.usuario.endereco.Cep;
 import com.livraria.usuario.endereco.Endereco;
 import com.livraria.usuario.endereco.EnderecoService;
-import com.livraria.usuario.integracao.viacep.exceptions.ViaCepIndisponivelException;
-import com.livraria.usuario.integracao.viacep.exceptions.ViaCepTimeoutException;
+import com.livraria.usuario.entrega.EnderecoEntrega;
+import com.livraria.usuario.entrega.EnderecoEntregaRepository;
 import com.livraria.usuario.seguranca.JwtService;
 import com.livraria.usuario.shared.exception.CampoObrigatorioException;
 
@@ -33,6 +32,7 @@ public class UsuarioService {
     private final UsuarioRepository usuarioRepository;
     private final RecuperacaoSenhaRepository recuperacaoRepository;
     private final EnderecoService enderecoService;
+    private final EnderecoEntregaRepository enderecoEntregaRepository;
     private final JwtService jwtService;
     private final ControleDeTentativas controleDeTentativas;
     private final Clock clock;
@@ -43,6 +43,7 @@ public class UsuarioService {
             UsuarioRepository usuarioRepository,
             RecuperacaoSenhaRepository recuperacaoRepository,
             EnderecoService enderecoService,
+            EnderecoEntregaRepository enderecoEntregaRepository,
             JwtService jwtService,
             ControleDeTentativas controleDeTentativas,
             Clock clock,
@@ -50,6 +51,7 @@ public class UsuarioService {
         this.usuarioRepository = usuarioRepository;
         this.recuperacaoRepository = recuperacaoRepository;
         this.enderecoService = enderecoService;
+        this.enderecoEntregaRepository = enderecoEntregaRepository;
         this.jwtService = jwtService;
         this.controleDeTentativas = controleDeTentativas;
         this.clock = clock;
@@ -68,32 +70,25 @@ public class UsuarioService {
             throw new EmailCadastradoException();
         }
 
-        Endereco endereco = enderecoDoCep(request)
+        Endereco endereco = enderecoService.resolver(request.cep(), request.enderecoInformado())
                 .completadoCom(numero, complementoLimpo(request.complemento()));
 
         Usuario usuario = new Usuario(nome, sobrenome, email.valor(),
                 encoder.encode(request.senha()), endereco);
 
         try {
-            return UsuarioDTO.de(usuarioRepository.save(usuario));
+            Usuario salvo = usuarioRepository.save(usuario);
+            enderecoEntregaRepository.save(new EnderecoEntrega(salvo.getId(), endereco, LocalDateTime.now(clock)));
+            return UsuarioDTO.de(salvo);
         } catch (DataIntegrityViolationException ex) {
             throw new EmailCadastradoException();
         }
     }
 
-    private Endereco enderecoDoCep(UsuarioRequest request) {
-        try {
-            return enderecoService.buscar(request.cep());
-        } catch (ViaCepIndisponivelException | ViaCepTimeoutException ex) {
-            EnderecoInformado informado = request.enderecoInformado();
-            if (informado == null || !informado.completo()) {
-                throw ex;
-            }
-
-            log.warn("Consulta de CEP indisponível no cadastro; usando o endereço informado pelo cliente");
-            return Endereco.doCep(new Cep(request.cep()).valor(), informado.rua().trim(), informado.bairro().trim(),
-                    informado.cidade().trim(), informado.estado().trim().toUpperCase());
-        }
+    public UsuarioDTO buscar(Long id) {
+        return usuarioRepository.findById(id)
+                .map(UsuarioDTO::de)
+                .orElseThrow(UsuarioNaoEncontradoException::new);
     }
 
     public LoginResponseDTO login(LoginRequest request) {

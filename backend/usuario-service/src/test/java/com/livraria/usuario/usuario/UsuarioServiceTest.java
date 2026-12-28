@@ -23,8 +23,8 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 
 import com.livraria.usuario.endereco.Endereco;
 import com.livraria.usuario.endereco.EnderecoService;
-import com.livraria.usuario.integracao.viacep.exceptions.ViaCepIndisponivelException;
-import com.livraria.usuario.usuario.dto.EnderecoInformado;
+import com.livraria.usuario.entrega.EnderecoEntrega;
+import com.livraria.usuario.entrega.EnderecoEntregaRepository;
 import com.livraria.usuario.seguranca.JwtService;
 import com.livraria.usuario.shared.exception.CampoObrigatorioException;
 import com.livraria.usuario.usuario.dto.LoginRequest;
@@ -63,6 +63,9 @@ class UsuarioServiceTest {
     private EnderecoService enderecoService;
 
     @Mock
+    private EnderecoEntregaRepository enderecoEntregaRepository;
+
+    @Mock
     private JwtService jwtService;
 
     private UsuarioService usuarioService;
@@ -70,13 +73,13 @@ class UsuarioServiceTest {
     @BeforeEach
     void criarService() {
         usuarioService = new UsuarioService(usuarioRepository, recuperacaoRepository,
-                enderecoService, jwtService, new ControleDeTentativas(60, RELOGIO), RELOGIO, 30);
+                enderecoService, enderecoEntregaRepository, jwtService, new ControleDeTentativas(60, RELOGIO), RELOGIO, 30);
     }
 
     @Test
     void cadastra_completando_o_endereco_do_viacep_com_numero_e_complemento() {
         when(usuarioRepository.findByEmail(EMAIL)).thenReturn(Optional.empty());
-        when(enderecoService.buscar("01001-000")).thenReturn(enderecoDoCep());
+        when(enderecoService.resolver("01001-000", null)).thenReturn(enderecoDoCep());
         devolverOUsuarioSalvo();
 
         UsuarioDTO cadastrado = usuarioService.cadastrar(requisicao());
@@ -90,7 +93,7 @@ class UsuarioServiceTest {
     @Test
     void nao_guarda_a_senha_em_claro() {
         when(usuarioRepository.findByEmail(EMAIL)).thenReturn(Optional.empty());
-        when(enderecoService.buscar("01001-000")).thenReturn(enderecoDoCep());
+        when(enderecoService.resolver("01001-000", null)).thenReturn(enderecoDoCep());
         devolverOUsuarioSalvo();
 
         usuarioService.cadastrar(requisicao());
@@ -102,28 +105,25 @@ class UsuarioServiceTest {
     }
 
     @Test
-    void viacep_fora_do_ar_usa_o_endereco_que_o_cliente_digitou() {
+    void o_endereco_do_cadastro_vira_o_primeiro_endereco_de_entrega() {
         when(usuarioRepository.findByEmail(EMAIL)).thenReturn(Optional.empty());
-        when(enderecoService.buscar("01001-000")).thenThrow(new ViaCepIndisponivelException());
-        when(usuarioRepository.save(any(Usuario.class))).thenAnswer(chamada -> chamada.getArgument(0));
-        UsuarioRequest request = new UsuarioRequest("Usuario", "Teste", EMAIL, SENHA, "01001-000", "100", null,
-                new EnderecoInformado("Praça da Sé", "Sé", "São Paulo", "sp"));
+        when(enderecoService.resolver("01001-000", null)).thenReturn(enderecoDoCep());
+        devolverOUsuarioSalvo();
 
-        UsuarioDTO cadastrado = usuarioService.cadastrar(request);
+        usuarioService.cadastrar(requisicao());
 
-        assertThat(cadastrado.endereco().cep()).isEqualTo("01001000");
-        assertThat(cadastrado.endereco().cidade()).isEqualTo("São Paulo");
-        assertThat(cadastrado.endereco().estado()).isEqualTo("SP");
-        assertThat(cadastrado.endereco().numero()).isEqualTo("100");
+        ArgumentCaptor<EnderecoEntrega> capturado = ArgumentCaptor.forClass(EnderecoEntrega.class);
+        verify(enderecoEntregaRepository).save(capturado.capture());
+        assertThat(capturado.getValue().getNumero()).isEqualTo("100");
+        assertThat(capturado.getValue().getCidade()).isEqualTo("Sao Paulo");
     }
 
     @Test
-    void viacep_fora_do_ar_sem_endereco_digitado_continua_avisando() {
-        when(usuarioRepository.findByEmail(EMAIL)).thenReturn(Optional.empty());
-        when(enderecoService.buscar("01001-000")).thenThrow(new ViaCepIndisponivelException());
+    void busca_os_dados_do_usuario_logado() {
+        Usuario usuario = umUsuarioSalvo();
+        when(usuarioRepository.findById(1L)).thenReturn(Optional.of(usuario));
 
-        assertThatThrownBy(() -> usuarioService.cadastrar(requisicao()))
-                .isInstanceOf(ViaCepIndisponivelException.class);
+        assertThat(usuarioService.buscar(1L).email()).isEqualTo(EMAIL);
     }
 
     @Test
@@ -301,7 +301,7 @@ class UsuarioServiceTest {
     @Test
     void cadastro_novo_nasce_como_cliente() {
         when(usuarioRepository.findByEmail(EMAIL)).thenReturn(Optional.empty());
-        when(enderecoService.buscar("01001-000")).thenReturn(enderecoDoCep());
+        when(enderecoService.resolver("01001-000", null)).thenReturn(enderecoDoCep());
         devolverOUsuarioSalvo();
 
         UsuarioDTO cadastrado = usuarioService.cadastrar(requisicao());
