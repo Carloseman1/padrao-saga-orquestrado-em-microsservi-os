@@ -40,3 +40,12 @@ __pycache__/
 # arquivos de trava e backup de editores
 .LCK*
 *~
+
+# certificados locais da rede (ex.: proxy corporativo); só o README vai para o Git
+certificados/*
+!certificados/README.md
+
+# segredos locais (credenciais do Mercado Pago etc.); só o .env.example vai para o Git
+.env
+.env.*
+!.env.example
