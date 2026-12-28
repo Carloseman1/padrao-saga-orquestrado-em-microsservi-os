@@ -1,18 +1,20 @@
 package com.livraria.usuario.seguranca;
 
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
 import java.util.Date;
 import java.util.UUID;
 
 import javax.crypto.SecretKey;
+import javax.crypto.spec.SecretKeySpec;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.Jwts;
-import io.jsonwebtoken.security.Keys;
 
 @Service
 public class JwtService {
@@ -23,7 +25,7 @@ public class JwtService {
     public JwtService(
             @Value("${app.jwt.secret}") String secret,
             @Value("${app.jwt.expiration-ms}") long expirationMs) {
-        this.secretKey = Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8));
+        this.secretKey = chaveDeCriptografia(secret);
         this.expirationMs = expirationMs;
     }
 
@@ -37,7 +39,7 @@ public class JwtService {
                 .claim("perfil", perfil)
                 .issuedAt(agora)
                 .expiration(new Date(agora.getTime() + expirationMs))
-                .signWith(secretKey)
+                .encryptWith(secretKey, Jwts.ENC.A256GCM)
                 .compact();
     }
 
@@ -72,9 +74,18 @@ public class JwtService {
 
     private Claims lerClaims(String token) {
         return Jwts.parser()
-                .verifyWith(secretKey)
+                .decryptWith(secretKey)
                 .build()
-                .parseSignedClaims(token)
+                .parseEncryptedClaims(token)
                 .getPayload();
+    }
+
+    static SecretKey chaveDeCriptografia(String segredo) {
+        try {
+            byte[] chave = MessageDigest.getInstance("SHA-256").digest(segredo.getBytes(StandardCharsets.UTF_8));
+            return new SecretKeySpec(chave, "AES");
+        } catch (NoSuchAlgorithmException ex) {
+            throw new IllegalStateException("SHA-256 indisponível na JVM.", ex);
+        }
     }
 }
