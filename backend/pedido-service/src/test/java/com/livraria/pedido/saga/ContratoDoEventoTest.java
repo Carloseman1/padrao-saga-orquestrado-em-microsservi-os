@@ -18,6 +18,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.livraria.pedido.evento.Evento;
+import com.livraria.pedido.pedido.DadosCartao;
+import com.livraria.pedido.pedido.FormaPagamento;
 import com.livraria.pedido.pedido.ItemPedido;
 import com.livraria.pedido.pedido.Livro;
 import com.livraria.pedido.pedido.Pedido;
@@ -45,20 +47,23 @@ class ContratoDoEventoTest {
     }
 
     @Test
-    void o_usuario_e_o_cartao_do_pedido_viajam_no_evento() throws IOException {
+    void o_usuario_e_o_pagamento_do_pedido_viajam_no_evento() throws IOException {
         JsonNode enviado = arvore(conversorJson.paraJson(eventoNovo()));
 
         assertThat(enviado.path("pedido").path("usuarioId").asLong()).isEqualTo(7L);
-        assertThat(enviado.path("pedido").path("cartaoId").asLong()).isEqualTo(1L);
+        assertThat(enviado.path("pedido").path("formaPagamento").asText()).isEqualTo("CARTAO");
+        assertThat(enviado.path("pedido").path("cartao").path("token").asText()).isEqualTo("token-1");
     }
 
     private Evento eventoNovo() {
         Pedido pedido = new Pedido(
                 List.of(new ItemPedido(new Livro("DOM_CASMURRO", new BigDecimal("39.90")), 1)),
                 7L,
-                1L,
+                FormaPagamento.CARTAO,
+                new DadosCartao("token-1", "master", "credit_card", 1),
                 "transacao-1",
                 LocalDateTime.of(2026, 10, 13, 10, 0, 5));
+        pedido.setEmailComprador("leitor@livraria.com");
 
         return new Evento(pedido, LocalDateTime.of(2026, 10, 13, 10, 0, 5));
     }

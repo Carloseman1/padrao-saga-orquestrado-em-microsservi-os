@@ -7,10 +7,14 @@ import java.util.List;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.livraria.pedido.pedido.exceptions.CartaoNaoInformadoException;
+import com.livraria.pedido.pedido.exceptions.FormaPagamentoNaoInformadaException;
+import com.livraria.pedido.pedido.exceptions.DevolucaoNaoPermitidaException;
 import com.livraria.pedido.pedido.exceptions.TentativaNaoPermitidaException;
 import lombok.AccessLevel;
 import lombok.Setter;
+import lombok.ToString;
 import org.springframework.data.annotation.Id;
+import org.springframework.data.annotation.Transient;
 import org.springframework.data.annotation.Version;
 import org.springframework.data.mongodb.core.mapping.Document;
 import org.springframework.data.mongodb.core.mapping.Field;
@@ -30,12 +34,23 @@ public class Pedido {
     private String id;
     private List<ItemPedido> itens;
     private Long usuarioId;
-    private Long cartaoId;
+    private String emailComprador;
+
+    private FormaPagamento formaPagamento;
+
+    @Transient
+    @Setter(AccessLevel.NONE)
+    @ToString.Exclude
+    private DadosCartao cartao;
+
     private String transacaoId;
     @Field(targetType = FieldType.DECIMAL128)
     private BigDecimal valorTotal;
     private int quantidadeTotal;
     private LocalDateTime criadoEm;
+
+    @JsonIgnore
+    private EnderecoEntrega enderecoEntrega;
 
     @JsonIgnore
     @Setter(AccessLevel.NONE)
@@ -57,18 +72,19 @@ public class Pedido {
     protected Pedido() {
     }
 
-    public Pedido(List<ItemPedido> itens, Long usuarioId,Long cartaoId, String transacaoId, LocalDateTime criadoEm) {
+    public Pedido(List<ItemPedido> itens, Long usuarioId,FormaPagamento formaPagamento, DadosCartao cartao,
+                  String transacaoId, LocalDateTime criadoEm) {
+
         if (itens == null || itens.isEmpty()) {
             throw new PedidoSemItensException();
         }
 
-        if(cartaoId == null){
-            throw new CartaoNaoInformadoException();
-        }
+        exigirPagamentoValido(formaPagamento, cartao);
 
         this.itens = itens;
         this.usuarioId = usuarioId;
-        this.cartaoId = cartaoId;
+        this.formaPagamento = formaPagamento;
+        this.cartao = cartao;
         this.transacaoId = transacaoId;
         this.valorTotal = BigDecimal.ZERO;
         this.criadoEm = criadoEm;
@@ -84,22 +100,49 @@ public class Pedido {
 
         this.status = resultado;
         this.motivo = motivo;
-        this.tentativas.add(new Tentativa(transacaoId, cartaoId, resultado, motivo, agora));
+        this.tentativas.add(new Tentativa(transacaoId, formaPagamento, resultado, motivo, agora));
         return true;
     }
 
-    public void novaTentativa(Long novoCartaoId, String novaTransacaoId){
+    public void novaTentativa(FormaPagamento novaForma, DadosCartao novoCartao,
+                              String novaTransacaoId){
+
         if(status != StatusPedido.PAGAMENTO_RECUSADO){
             throw new TentativaNaoPermitidaException();
         }
 
-        if(novoCartaoId == null){
-            throw new CartaoNaoInformadoException();
-        }
+        exigirPagamentoValido(novaForma, novoCartao);
 
-        this.cartaoId = novoCartaoId;
+        this.formaPagamento = novaForma;
+        this.cartao = novoCartao;
         this.transacaoId = novaTransacaoId;
         this.status = StatusPedido.PROCESSANDO;
         this.motivo = null;
+    }
+
+    public void solicitarDevolucao() {
+        if (status != StatusPedido.CONCLUIDO || formaPagamento == null) {
+            throw new DevolucaoNaoPermitidaException();
+        }
+        this.status = StatusPedido.DEVOLVENDO;
+    }
+
+    public boolean concluirDevolucao(String transacaoDaSaga) {
+        if (!transacaoId.equals(transacaoDaSaga) || status != StatusPedido.DEVOLVENDO) {
+            return false;
+        }
+        this.status = StatusPedido.DEVOLVIDO;
+        return true;
+    }
+
+    private static void exigirPagamentoValido( FormaPagamento forma, DadosCartao cartao) {
+
+        if (forma == null) {
+            throw new FormaPagamentoNaoInformadaException();
+        }
+
+        if(forma == FormaPagamento.CARTAO && (cartao == null || !cartao.temToken())) {
+            throw new CartaoNaoInformadoException();
+        }
     }
 }

@@ -1,6 +1,7 @@
 package com.livraria.pedido.evento;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
@@ -22,6 +23,7 @@ public class Evento {
     private static final String SUCESSO = "SUCESSO";
     private static final String ROLLBACK_PENDENTE = "ROLLBACK_PENDENTE";
     private static final String PAGAMENTO = "PAGAMENTO_SERVICE";
+    private static final String PEDIDO = "PEDIDO_SERVICE";
 
     @Id
     private String id;
@@ -52,6 +54,17 @@ public class Evento {
     public void registrarFim(LocalDateTime agora) {
         this.pedidoId = pedido.getId();
         this.criadoEm = agora;
+    }
+
+    public void solicitarDevolucao(LocalDateTime agora) {
+        this.origem = PEDIDO;
+        this.status = ROLLBACK_PENDENTE;
+        this.historico = historico == null ? new ArrayList<>() : new ArrayList<>(historico);
+        this.historico.add(new Historico(PEDIDO, ROLLBACK_PENDENTE, "Devolução solicitada pelo cliente.", agora));
+    }
+
+    public boolean foiDevolucao() {
+        return primeiraFalha().filter(falha -> PEDIDO.equals(falha.origem())).isPresent();
     }
 
     public StatusPedido resultado() {

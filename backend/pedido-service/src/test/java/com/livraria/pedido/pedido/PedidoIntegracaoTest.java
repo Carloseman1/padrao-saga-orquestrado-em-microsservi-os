@@ -55,22 +55,23 @@ class PedidoIntegracaoTest {
     @Test
     void segunda_tentativa_lida_antes_da_primeira_ser_gravada_e_recusada_pelo_banco() {
         Pedido pedido = pedidoService.criar(new PedidoRequest(
-                List.of(new ItemPedido(new Livro("DOM_CASMURRO", new BigDecimal("39.90")), 1)), 1L), 7L);
+                List.of(new ItemPedido(new Livro("DOM_CASMURRO", new BigDecimal("39.90")), 1)),
+                FormaPagamento.CARTAO, cartao("token-1"), null), 7L, "leitor@livraria.com");
         Pedido recusado = pedidoRepository.findById(pedido.getId()).orElseThrow();
         recusado.finalizar(recusado.getTransacaoId(), StatusPedido.PAGAMENTO_RECUSADO, "Cartão vencido.",
                 LocalDateTime.now());
         pedidoRepository.save(recusado);
 
         Pedido segundoClique = pedidoRepository.findById(pedido.getId()).orElseThrow();
-        pedidoService.tentarDeNovo(pedido.getId(), new NovaTentativaRequest(2L), 7L);
-        segundoClique.novaTentativa(3L, "transacao-do-segundo-clique");
+        pedidoService.tentarDeNovo(pedido.getId(), new NovaTentativaRequest(FormaPagamento.PIX, null), 7L, "leitor@livraria.com");
+        segundoClique.novaTentativa(FormaPagamento.CARTAO, cartao("token-3"), "transacao-do-segundo-clique");
 
         assertThatThrownBy(() -> pedidoRepository.save(segundoClique))
                 .isInstanceOf(OptimisticLockingFailureException.class);
 
         Pedido gravado = pedidoRepository.findById(pedido.getId()).orElseThrow();
         assertThat(gravado.getStatus()).isEqualTo(StatusPedido.PROCESSANDO);
-        assertThat(gravado.getCartaoId()).isEqualTo(2L);
+        assertThat(gravado.getFormaPagamento()).isEqualTo(FormaPagamento.PIX);
         assertThat(gravado.getTentativas()).singleElement()
                 .satisfies(tentativa -> assertThat(tentativa.resultado()).isEqualTo(StatusPedido.PAGAMENTO_RECUSADO));
     }
@@ -79,7 +80,8 @@ class PedidoIntegracaoTest {
     void pedido_novo_inicia_a_saga_pela_outbox_com_o_pedido_como_chave() {
         try (Consumer<String, String> inicioSaga = consumidor("inicio-saga")) {
             Pedido pedido = pedidoService.criar(new PedidoRequest(
-                    List.of(new ItemPedido(new Livro("DOM_CASMURRO", new BigDecimal("39.90")), 1)), 1L), 7L);
+                    List.of(new ItemPedido(new Livro("DOM_CASMURRO", new BigDecimal("39.90")), 1)),
+                FormaPagamento.CARTAO, cartao("token-1"), null), 7L, "leitor@livraria.com");
 
             List<ConsumerRecord<String, String>> recebidas = new ArrayList<>();
             await().atMost(Duration.ofSeconds(60)).until(() -> {
@@ -93,6 +95,10 @@ class PedidoIntegracaoTest {
             assertThat(outboxRepository.findAll()).filteredOn(mensagem -> mensagem.getChave().equals(pedido.getId()))
                     .hasSize(1);
         }
+    }
+
+    private DadosCartao cartao(String token) {
+        return new DadosCartao(token, "master", "credit_card", 1);
     }
 
     private Consumer<String, String> consumidor(String topico) {

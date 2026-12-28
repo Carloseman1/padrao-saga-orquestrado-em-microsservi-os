@@ -51,8 +51,11 @@ public class EventoService {
         Pedido pedido = pedidoRepository.findById(evento.getPedidoId())
                 .orElseThrow(PedidoNaoEncontradoException::new);
 
-        if (pedido.finalizar(evento.getTransacaoId(), evento.resultado(),
-                evento.motivo(), agora())) {
+        boolean atualizado = evento.foiDevolucao()
+                ? pedido.concluirDevolucao(evento.getTransacaoId())
+                : pedido.finalizar(evento.getTransacaoId(), evento.resultado(), evento.motivo(), agora());
+
+        if (atualizado) {
             pedidoRepository.save(pedido);
             return;
         }

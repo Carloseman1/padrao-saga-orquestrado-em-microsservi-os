@@ -18,20 +18,32 @@ public class SagaProducer {
     private final OutboxRepository outboxRepository;
     private final ConversorJson conversorJson;
     private final String topicoInicioSaga;
+    private final String topicoOrquestrador;
     private final Clock clock;
 
     public SagaProducer(OutboxRepository outboxRepository, ConversorJson conversorJson,
-                        @Value("${app.kafka.topico.inicio-saga}") String topicoInicioSaga, Clock clock) {
+                        @Value("${app.kafka.topico.inicio-saga}") String topicoInicioSaga,
+                        @Value("${app.kafka.topico.orquestrador}") String topicoOrquestrador, Clock clock) {
         this.outboxRepository = outboxRepository;
         this.conversorJson = conversorJson;
         this.topicoInicioSaga = topicoInicioSaga;
+        this.topicoOrquestrador = topicoOrquestrador;
         this.clock = clock;
     }
 
     public void iniciar(Evento evento) {
+        registrar(evento, topicoInicioSaga);
+    }
+
+    public void compensar(Evento evento) {
+        registrar(evento, topicoOrquestrador);
+    }
+
+    private void registrar(Evento evento, String topico) {
         String payload = conversorJson.paraJson(evento);
-        log.info("Registrando na outbox o inicio da saga para o topico {}: {}", topicoInicioSaga, payload);
+        log.info("Registrando na outbox o evento da saga do pedido {} (transacao {}) para o topico {}",
+                evento.getPedidoId(), evento.getTransacaoId(), topico);
         outboxRepository.save(new MensagemOutbox(
-                topicoInicioSaga, evento.getPedidoId(), payload, LocalDateTime.now(clock)));
+                topico, evento.getPedidoId(), payload, LocalDateTime.now(clock)));
     }
 }

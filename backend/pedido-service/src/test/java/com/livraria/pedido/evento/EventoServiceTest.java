@@ -28,6 +28,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import com.livraria.pedido.evento.dto.FiltrosEvento;
 import com.livraria.pedido.evento.exceptions.EventoNaoEncontradoException;
 import com.livraria.pedido.evento.exceptions.FiltroNaoInformadoException;
+import com.livraria.pedido.pedido.FormaPagamento;
 import com.livraria.pedido.pedido.ItemPedido;
 import com.livraria.pedido.pedido.Livro;
 import com.livraria.pedido.pedido.Pedido;
@@ -208,10 +209,39 @@ class EventoServiceTest {
         assertThat(eventoService.listar(USUARIO)).isEqualTo(eventos);
     }
 
+    @Test
+    void fim_da_devolucao_marca_o_pedido_como_devolvido() {
+        Pedido pedido = pedidoDevolvendo();
+        when(pedidoRepository.findById("pedido-1")).thenReturn(Optional.of(pedido));
+
+        eventoService.notificarFim(fimComFalhaEm(pedido, "PEDIDO_SERVICE", "Devolução solicitada pelo cliente."));
+
+        assertThat(pedido.getStatus()).isEqualTo(StatusPedido.DEVOLVIDO);
+        assertThat(pedido.getTentativas()).hasSize(1);
+        verify(pedidoRepository).save(pedido);
+    }
+
+    @Test
+    void fim_repetido_da_compra_nao_encerra_a_devolucao() {
+        Pedido pedido = pedidoDevolvendo();
+        when(pedidoRepository.findById("pedido-1")).thenReturn(Optional.of(pedido));
+
+        eventoService.notificarFim(fimComSucesso(pedido));
+
+        assertThat(pedido.getStatus()).isEqualTo(StatusPedido.DEVOLVENDO);
+    }
+
+    private Pedido pedidoDevolvendo() {
+        Pedido pedido = pedido("pedido-1");
+        pedido.finalizar("transacao-1", StatusPedido.CONCLUIDO, null, LocalDateTime.now(OUTUBRO_DE_2026));
+        pedido.solicitarDevolucao();
+        return pedido;
+    }
+
     private Pedido pedido(String pedidoId) {
         Pedido pedido = new Pedido(
                 List.of(new ItemPedido(new Livro("IRACEMA", new BigDecimal("25.00")), 1)),
-                USUARIO, 1L, "transacao-1", LocalDateTime.now(OUTUBRO_DE_2026));
+                USUARIO, FormaPagamento.PIX, null, "transacao-1", LocalDateTime.now(OUTUBRO_DE_2026));
         pedido.setId(pedidoId);
         return pedido;
     }
