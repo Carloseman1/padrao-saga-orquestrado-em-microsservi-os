@@ -6,6 +6,7 @@ import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Component;
 
 import com.livraria.fiscal.saga.ConversorJson;
+import com.livraria.fiscal.saga.Evento;
 
 @Component
 public class FiscalConsumer {
@@ -22,13 +23,15 @@ public class FiscalConsumer {
 
     @KafkaListener(topics = "${app.kafka.topico.nfe-sucesso}")
     public void emitir(String payload) {
-        log.info("Recebendo evento para emitir a NF-e: {}", payload);
-        fiscalService.emitir(conversorJson.paraEvento(payload));
+        Evento evento = conversorJson.paraEvento(payload);
+        log.info("Recebendo evento para emitir a NF-e (transacao {})", evento.getTransacaoId());
+        fiscalService.emitir(evento);
     }
 
     @KafkaListener(topics = "${app.kafka.topico.nfe-falha}")
     public void cancelar(String payload) {
-        log.info("Recebendo evento para cancelar a NF-e: {}", payload);
-        fiscalService.cancelar(conversorJson.paraEvento(payload));
+        Evento evento = conversorJson.paraEvento(payload);
+        log.info("Recebendo evento para cancelar a NF-e (transacao {})", evento.getTransacaoId());
+        fiscalService.cancelar(evento);
     }
 }

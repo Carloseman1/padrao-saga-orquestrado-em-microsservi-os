@@ -31,7 +31,7 @@ public class SagaProducer {
 
     public void enviar(Evento evento, Topico topico) {
         String payload = conversorJson.paraJson(evento);
-        log.info("Enviando evento para o topico {}: {}", topico.getNome(), payload);
+        log.info("Enviando evento da transacao {} para o topico {}", evento.getTransacaoId(), topico.getNome());
         try {
             kafkaTemplate.send(topico.getNome(), evento.getPedido().getId(), payload)
                     .get(timeoutEnvioMs, TimeUnit.MILLISECONDS);
