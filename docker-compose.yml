@@ -35,7 +35,7 @@ services:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
     ports:
-      - "5432:5432"
+      - "5437:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres -d validacao-livro-db"]
       interval: 5s
@@ -215,6 +215,9 @@ services:
   pagamento-service:
     build: ./backend/pagamento-service
     container_name: pagamento-service
+    env_file:
+      - path: ./backend/pagamento-service/.env
+        required: false
     depends_on:
       pagamento-db:
         condition: service_healthy
@@ -267,6 +270,9 @@ services:
       DB_USER: postgres
       DB_PASSWORD: postgres
       JWT_SECRET: ${JWT_SECRET:-segredo-de-desenvolvimento-da-livraria-trocar-em-producao}
+      USE_SYSTEM_CA_CERTS: "1"
+    volumes:
+      - ./certificados:/certificates:ro
     ports:
       - "8093:8093"
 

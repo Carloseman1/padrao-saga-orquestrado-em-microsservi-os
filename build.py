@@ -29,7 +29,7 @@ PORTAS = {
     8093: "usuario-service",
     8094: "fiscal-service",
     9092: "kafka",
-    5432: "validacao-livro-db",
+    5437: "validacao-livro-db",
     5433: "pagamento-db",
     5434: "estoque-db",
     5435: "usuario-db",
