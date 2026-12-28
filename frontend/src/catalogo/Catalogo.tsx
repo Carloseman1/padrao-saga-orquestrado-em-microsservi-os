@@ -2,7 +2,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { CapaLivro } from './CapaLivro'
 import { Carrossel } from './Carrossel'
 import { CartaoLivro } from './CartaoLivro'
-import { NOMES_DAS_CATEGORIAS, ORDEM_DAS_CATEGORIAS, type Categoria, type Livro, type Situacao } from './catalogoApi'
+import { NOMES_DAS_CATEGORIAS, ORDEM_DAS_CATEGORIAS, type Categoria, type Disponibilidade, type Livro } from './catalogoApi'
 import { useCatalogo } from './useCatalogo'
 import estilos from './Catalogo.module.css'
 
@@ -66,7 +66,7 @@ export function Catalogo() {
             {livros
               .filter((livro) => livro.categoria === c)
               .map((livro) => (
-                <CartaoLivro key={livro.codigo} livro={livro} situacao={disponibilidade.get(livro.codigo)} />
+                <CartaoLivro key={livro.codigo} livro={livro} disponibilidade={disponibilidade.get(livro.codigo)} />
               ))}
           </Carrossel>
         ))}
@@ -98,7 +98,7 @@ function Destaque({ livro }: { livro: Livro }) {
 
 type PropsResultados = {
   livros: Livro[]
-  disponibilidade: Map<string, Situacao>
+  disponibilidade: Map<string, Disponibilidade>
   busca: string
   categoria: Categoria | null
 }
@@ -130,7 +130,7 @@ function Resultados({ livros, disponibilidade, busca, categoria }: PropsResultad
       ) : (
         <div className={estilos.grade}>
           {encontrados.map((livro) => (
-            <CartaoLivro key={livro.codigo} livro={livro} situacao={disponibilidade.get(livro.codigo)} />
+            <CartaoLivro key={livro.codigo} livro={livro} disponibilidade={disponibilidade.get(livro.codigo)} />
           ))}
         </div>
       )}

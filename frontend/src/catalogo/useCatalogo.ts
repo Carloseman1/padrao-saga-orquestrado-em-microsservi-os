@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react'
-import { buscarDisponibilidade, listarLivros, type Livro, type Situacao } from './catalogoApi'
+import { buscarDisponibilidade, listarLivros, type Disponibilidade, type Livro } from './catalogoApi'
 
 export function useCatalogo() {
   const [livros, setLivros] = useState<Livro[]>([])
-  const [disponibilidade, setDisponibilidade] = useState<Map<string, Situacao>>(new Map())
+  const [disponibilidade, setDisponibilidade] = useState<Map<string, Disponibilidade>>(new Map())
   const [carregando, setCarregando] = useState(true)
   const [erro, setErro] = useState('')
 

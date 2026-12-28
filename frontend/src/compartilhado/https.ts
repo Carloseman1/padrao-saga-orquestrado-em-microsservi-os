@@ -9,7 +9,7 @@ export class ErroApi extends Error {
     }
 }
 
-type Metodo = 'GET' | 'POST' | 'DELETE';
+type Metodo = 'GET' | 'POST' | 'PUT' | 'DELETE';
 
 export async function chamarApi<T>(metodo: Metodo, caminho: string, corpo?: unknown): Promise<T> {
 

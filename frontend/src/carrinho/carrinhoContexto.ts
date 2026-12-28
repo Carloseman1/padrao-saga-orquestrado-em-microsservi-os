@@ -11,7 +11,13 @@ export type ItemCarrinho = {
 export type Carrinho = {
   itens: ItemCarrinho[]
   quantidadeTotal: number
+  subtotal: number
   adicionar: (item: Omit<ItemCarrinho, 'quantidade'>, quantidade: number) => void
+  alterarQuantidade: (codigo: string, quantidade: number) => void
+  remover: (codigo: string) => void
+  esvaziar: () => void
 }
+
+export const QUANTIDADE_MAXIMA_POR_LIVRO = 5
 
 export const CarrinhoContexto = createContext<Carrinho | null>(null)

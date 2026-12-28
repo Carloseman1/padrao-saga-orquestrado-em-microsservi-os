@@ -27,6 +27,18 @@ export type NovoUsuario = {
   enderecoInformado: EnderecoInformado | null
 }
 
+type UsuarioCompleto = {
+  id: number
+  nome: string
+  sobrenome: string
+  email: string
+}
+
+export async function usuarioLogado(): Promise<Usuario> {
+  const dados = await chamarApi<UsuarioCompleto>('GET', '/api/usuarios/me')
+  return { id: dados.id, nome: `${dados.nome} ${dados.sobrenome}`, email: dados.email }
+}
+
 export function entrar(email: string, senha: string): Promise<Usuario> {
   return chamarApi<Usuario>('POST', '/api/usuarios/login', { email, senha })
 }

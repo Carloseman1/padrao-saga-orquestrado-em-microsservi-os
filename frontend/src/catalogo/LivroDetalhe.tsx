@@ -5,14 +5,19 @@ import { useCarrinho } from '../carrinho/useCarrinho'
 import { CapaLivro } from './CapaLivro'
 import { Carrossel } from './Carrossel'
 import { CartaoLivro } from './CartaoLivro'
-import { buscarLivro, NOMES_DAS_CATEGORIAS, type Livro, type Situacao } from './catalogoApi'
+import {
+  buscarLivro,
+  NOMES_DAS_CATEGORIAS,
+  quantidadeMaxima,
+  textoDasUltimasUnidades,
+  type Livro,
+  type Situacao,
+} from './catalogoApi'
 import { Preco } from './Preco'
 import { useCatalogo } from './useCatalogo'
 import estilos from './LivroDetalhe.module.css'
 
-const QUANTIDADE_MAXIMA = 5
 const DIAS_UTEIS_PARA_ENTREGA = 5
-const FRETE_GRATIS_A_PARTIR_DE = 99
 
 const TEXTO_DA_SITUACAO: Record<Situacao, string> = {
   DISPONIVEL: 'Em estoque',
@@ -32,7 +37,7 @@ function dataDeEntrega(): string {
 
 export function LivroDetalhe() {
   const { codigo = '' } = useParams()
-  const { adicionar } = useCarrinho()
+  const { adicionar, itens } = useCarrinho()
   const { livros, disponibilidade } = useCatalogo()
   const [livro, setLivro] = useState<Livro | null>(null)
   const [erro, setErro] = useState('')
@@ -73,16 +78,28 @@ export function LivroDetalhe() {
     return <main className={estilos.pagina}>Carregando...</main>
   }
 
-  const situacao = disponibilidade.get(livro.codigo)
+  const disponivel = disponibilidade.get(livro.codigo)
+  const situacao = disponivel?.situacao
   const esgotado = situacao === 'ESGOTADO'
-  const freteGratis = livro.preco >= FRETE_GRATIS_A_PARTIR_DE
+  const jaNoCarrinho = itens.find((item) => item.codigo === livro.codigo)?.quantidade ?? 0
+  const podeAdicionar = Math.max(quantidadeMaxima(disponivel) - jaNoCarrinho, 0)
+  const quantidadeEscolhida = Math.min(quantidade, Math.max(podeAdicionar, 1))
   const relacionados = livros.filter((outro) => outro.categoria === livro.categoria && outro.codigo !== livro.codigo)
 
   function adicionarAoCarrinho() {
-    if (!livro) return
-    adicionar({ codigo: livro.codigo, titulo: livro.titulo, preco: livro.preco, capaUrl: livro.capaUrl }, quantidade)
+    if (!livro || podeAdicionar === 0) return
+    adicionar(
+      { codigo: livro.codigo, titulo: livro.titulo, preco: livro.preco, capaUrl: livro.capaUrl },
+      quantidadeEscolhida,
+    )
+    setQuantidade(1)
     setAdicionado(true)
   }
+
+  const textoDaSituacao =
+    situacao === 'ULTIMAS_UNIDADES' && disponivel?.restantes
+      ? `${textoDasUltimasUnidades(disponivel.restantes)} em estoque`
+      : situacao && TEXTO_DA_SITUACAO[situacao]
 
   return (
     <main className={estilos.pagina}>
@@ -110,7 +127,7 @@ export function LivroDetalhe() {
           <hr className={estilos.divisor} />
 
           <Preco valor={livro.preco} tamanho="grande" />
-          {freteGratis && <p className={estilos.frete}>Frete grátis para todo o Brasil</p>}
+          <p className={estilos.frete}>Frete grátis para todo o Brasil</p>
 
           {livro.descricao && (
             <>
@@ -140,19 +157,23 @@ export function LivroDetalhe() {
           <Preco valor={livro.preco} tamanho="grande" />
 
           <p className={estilos.entrega}>
-            {freteGratis ? 'Frete grátis. ' : ''}Entrega estimada: <strong>{dataDeEntrega()}</strong>
+            Frete grátis. Entrega estimada: <strong>{dataDeEntrega()}</strong>
           </p>
 
           {situacao && (
             <p className={`${estilos.situacao} ${esgotado ? estilos.esgotado : ''} ${situacao === 'ULTIMAS_UNIDADES' ? estilos.ultimas : ''}`}>
-              {TEXTO_DA_SITUACAO[situacao]}
+              {textoDaSituacao}
             </p>
           )}
 
           <label className={estilos.quantidade}>
             Quantidade:
-            <select value={quantidade} onChange={(e) => setQuantidade(Number(e.target.value))} disabled={esgotado}>
-              {Array.from({ length: QUANTIDADE_MAXIMA }, (_, i) => i + 1).map((n) => (
+            <select
+              value={quantidadeEscolhida}
+              onChange={(e) => setQuantidade(Number(e.target.value))}
+              disabled={esgotado || podeAdicionar === 0}
+            >
+              {Array.from({ length: Math.max(podeAdicionar, 1) }, (_, i) => i + 1).map((n) => (
                 <option key={n} value={n}>
                   {n}
                 </option>
@@ -160,7 +181,19 @@ export function LivroDetalhe() {
             </select>
           </label>
 
-          <button type="button" className={estilos.botao} onClick={adicionarAoCarrinho} disabled={esgotado}>
+          {!esgotado && podeAdicionar === 0 && (
+            <p className={estilos.aviso}>Você já tem no carrinho todas as unidades que pode comprar deste livro.</p>
+          )}
+          {!esgotado && jaNoCarrinho > 0 && podeAdicionar > 0 && (
+            <p className={estilos.aviso}>Você já tem {jaNoCarrinho} no carrinho.</p>
+          )}
+
+          <button
+            type="button"
+            className={estilos.botao}
+            onClick={adicionarAoCarrinho}
+            disabled={esgotado || podeAdicionar === 0}
+          >
             {esgotado ? 'Indisponível' : 'Adicionar ao carrinho'}
           </button>
 
@@ -184,7 +217,7 @@ export function LivroDetalhe() {
       {relacionados.length > 0 && (
         <Carrossel titulo={`Mais livros de ${NOMES_DAS_CATEGORIAS[livro.categoria]}`}>
           {relacionados.map((outro) => (
-            <CartaoLivro key={outro.codigo} livro={outro} situacao={disponibilidade.get(outro.codigo)} />
+            <CartaoLivro key={outro.codigo} livro={outro} disponibilidade={disponibilidade.get(outro.codigo)} />
           ))}
         </Carrossel>
       )}

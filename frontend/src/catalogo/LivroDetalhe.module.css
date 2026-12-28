@@ -221,3 +221,9 @@
     margin: 0 auto;
   }
 }
+
+.aviso {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--cor-aviso);
+}

@@ -15,9 +15,15 @@ export type Livro = {
   capaUrl: string | null
 }
 
-type Disponibilidade = {
+export type Disponibilidade = {
+  situacao: Situacao
+  restantes: number | null
+}
+
+type DisponibilidadeDoEstoque = {
   codigoLivro: string
   situacao: Situacao
+  restantes: number | null
 }
 
 export const NOMES_DAS_CATEGORIAS: Record<Categoria, string> = {
@@ -37,7 +43,18 @@ export function buscarLivro(codigo: string): Promise<Livro> {
   return chamarApi<Livro>('GET', `/api/livros/${encodeURIComponent(codigo)}`)
 }
 
-export async function buscarDisponibilidade(): Promise<Map<string, Situacao>> {
-  const lista = await chamarApi<Disponibilidade[]>('GET', '/api/estoques/disponibilidade')
-  return new Map(lista.map((item) => [item.codigoLivro, item.situacao]))
+export async function buscarDisponibilidade(): Promise<Map<string, Disponibilidade>> {
+  const lista = await chamarApi<DisponibilidadeDoEstoque[]>('GET', '/api/estoques/disponibilidade')
+  return new Map(lista.map((item) => [item.codigoLivro, { situacao: item.situacao, restantes: item.restantes }]))
+}
+
+export const QUANTIDADE_MAXIMA_POR_PEDIDO = 5
+
+export function quantidadeMaxima(disponibilidade: Disponibilidade | undefined): number {
+  if (!disponibilidade || disponibilidade.restantes === null) return QUANTIDADE_MAXIMA_POR_PEDIDO
+  return Math.min(disponibilidade.restantes, QUANTIDADE_MAXIMA_POR_PEDIDO)
+}
+
+export function textoDasUltimasUnidades(restantes: number): string {
+  return restantes === 1 ? 'Só resta 1 unidade' : `Últimas ${restantes} unidades`
 }

@@ -55,13 +55,20 @@ export function Cabecalho() {
           )}
         </div>
 
-        <span className={estilos.carrinho} aria-label={`Carrinho com ${quantidadeTotal} itens`}>
+        {usuario && (
+          <Link to="/meus-pedidos" className={estilos.pedidos}>
+            <span className={estilos.linhaPequena}>Acompanhe seus</span>
+            <span className={estilos.linhaForte}>Pedidos</span>
+          </Link>
+        )}
+
+        <Link to="/carrinho" className={estilos.carrinho} aria-label={`Carrinho com ${quantidadeTotal} itens`}>
           <span className={estilos.iconeCarrinho}>
             <IconeCarrinho />
             <span className={estilos.contador}>{quantidadeTotal}</span>
           </span>
           <span className={estilos.linhaForte}>Carrinho</span>
-        </span>
+        </Link>
       </div>
 
       <nav className={estilos.categorias} aria-label="Categorias">
@@ -71,7 +78,7 @@ export function Cabecalho() {
             {NOMES_DAS_CATEGORIAS[categoria]}
           </Link>
         ))}
-        <span className={estilos.aviso}>Frete grátis em compras acima de R$ 99</span>
+        <span className={estilos.aviso}>Frete grátis para todo o Brasil</span>
       </nav>
     </header>
   )

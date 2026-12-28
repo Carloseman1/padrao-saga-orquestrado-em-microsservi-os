@@ -1,13 +1,12 @@
 import { Link } from 'react-router-dom'
 import { CapaLivro } from './CapaLivro'
-import type { Livro, Situacao } from './catalogoApi'
+import type { Disponibilidade, Livro } from './catalogoApi'
 import { Preco } from './Preco'
 import { SeloDisponibilidade } from './SeloDisponibilidade'
 import estilos from './CartaoLivro.module.css'
 
-const FRETE_GRATIS_A_PARTIR_DE = 99
 
-export function CartaoLivro({ livro, situacao }: { livro: Livro; situacao: Situacao | undefined }) {
+export function CartaoLivro({ livro, disponibilidade }: { livro: Livro; disponibilidade: Disponibilidade | undefined }) {
   return (
     <Link to={`/livros/${livro.codigo}`} className={estilos.cartao}>
       <div className={estilos.vitrine}>
@@ -17,8 +16,8 @@ export function CartaoLivro({ livro, situacao }: { livro: Livro; situacao: Situa
         <h3 className={estilos.titulo}>{livro.titulo}</h3>
         {livro.autor && <p className={estilos.autor}>{livro.autor}</p>}
         <Preco valor={livro.preco} />
-        {livro.preco >= FRETE_GRATIS_A_PARTIR_DE && <span className={estilos.frete}>Frete grátis</span>}
-        <SeloDisponibilidade situacao={situacao} />
+        <span className={estilos.frete}>Frete grátis</span>
+        <SeloDisponibilidade disponibilidade={disponibilidade} />
       </div>
     </Link>
   )

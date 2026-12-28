@@ -1,0 +1,214 @@
+.pagina {
+  max-width: var(--largura-maxima);
+  margin: 0 auto;
+  padding: 24px 20px 64px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 300px;
+  gap: 20px;
+  align-items: start;
+}
+
+.lista,
+.resumo {
+  padding: 20px 24px;
+  border-radius: var(--raio);
+  background: var(--cor-superficie);
+}
+
+.vazio {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.topo {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--cor-borda);
+}
+
+.titulo {
+  margin: 0;
+  font-size: 1.7rem;
+  font-weight: 500;
+}
+
+.legendaPreco {
+  font-size: 0.85rem;
+  color: var(--cor-texto-suave);
+}
+
+.item {
+  display: grid;
+  grid-template-columns: 120px minmax(0, 1fr) auto;
+  gap: 20px;
+  padding: 20px 0;
+  border-bottom: 1px solid var(--cor-borda);
+}
+
+.capa {
+  display: block;
+}
+
+.info {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.nome {
+  font-size: 1.1rem;
+  color: var(--cor-texto);
+  text-decoration: none;
+}
+
+.nome:hover {
+  color: var(--cor-link);
+  text-decoration: underline;
+}
+
+.estoque {
+  font-size: 0.85rem;
+  color: var(--cor-sucesso);
+}
+
+.frete {
+  font-size: 0.8rem;
+  color: var(--cor-texto-suave);
+}
+
+.acoes {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 8px;
+  font-size: 0.85rem;
+}
+
+.quantidade {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.quantidade select {
+  padding: 4px 8px;
+  border: 1px solid var(--cor-borda-forte);
+  border-radius: var(--raio);
+  background: var(--cor-fundo);
+}
+
+.separador {
+  color: var(--cor-borda-forte);
+}
+
+.link {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--cor-link);
+  font-size: 0.85rem;
+}
+
+.link:hover {
+  text-decoration: underline;
+}
+
+.preco {
+  text-align: right;
+}
+
+.subtotalLista {
+  margin: 12px 0 0;
+  text-align: right;
+  font-size: 1.1rem;
+}
+
+.resumo {
+  position: sticky;
+  top: 130px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.freteResumo {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--cor-sucesso);
+}
+
+.subtotal {
+  margin: 0;
+  font-size: 1.1rem;
+}
+
+.botao {
+  display: inline-block;
+  padding: 10px 20px;
+  border: none;
+  border-radius: 999px;
+  background: var(--cor-acao);
+  color: var(--cor-acao-texto);
+  font-weight: 700;
+  text-align: center;
+  text-decoration: none;
+}
+
+.botao:hover {
+  background: var(--cor-acao-hover);
+}
+
+.dica {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--cor-texto-suave);
+}
+
+@media (max-width: 860px) {
+  .pagina {
+    grid-template-columns: 1fr;
+  }
+
+  .resumo {
+    position: static;
+  }
+
+  .item {
+    grid-template-columns: 90px minmax(0, 1fr);
+  }
+
+  .preco {
+    grid-column: 2;
+    text-align: left;
+  }
+}
+
+.ultimas {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--cor-aviso);
+}
+
+.semEstoque {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--cor-erro);
+}
+
+.alertaEstoque {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--cor-erro);
+}
+
+.botao:disabled {
+  background: var(--cor-borda);
+  color: var(--cor-texto-suave);
+  cursor: not-allowed;
+}

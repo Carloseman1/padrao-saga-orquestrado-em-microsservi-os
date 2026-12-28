@@ -1,11 +1,12 @@
 import { useState, type FormEvent } from 'react'
+import { DIGITOS_DO_CEP } from '../compartilhado/cep'
 import { ErroApi } from '../compartilhado/https'
-import { buscarEndereco, cadastrar, type Endereco, type EnderecoInformado } from './usuarioApi'
+import { useConsultaCep } from './useConsultaCep'
+import { cadastrar, type EnderecoInformado } from './usuarioApi'
 import { useSessao } from './useSessao'
 import estilos from './Formulario.module.css'
 
 const ENDERECO_VAZIO: EnderecoInformado = { rua: '', bairro: '', cidade: '', estado: '' }
-const CEP_FORA_DO_AR = ['CEP_INDISPONIVEL', 'CEP_TIMEOUT']
 
 type Props = {
   aoCadastrar: () => void
@@ -14,58 +15,41 @@ type Props = {
 
 export function FormularioCadastro({ aoCadastrar, aoVoltar }: Props) {
   const { entrar } = useSessao()
+  const consulta = useConsultaCep()
   const [nome, setNome] = useState('')
   const [sobrenome, setSobrenome] = useState('')
   const [email, setEmail] = useState('')
   const [senha, setSenha] = useState('')
-  const [cep, setCep] = useState('')
   const [numero, setNumero] = useState('')
   const [complemento, setComplemento] = useState('')
-  const [endereco, setEndereco] = useState<Endereco | null>(null)
-  const [digitarEndereco, setDigitarEndereco] = useState(false)
-  const [enderecoDigitado, setEnderecoDigitado] = useState<EnderecoInformado>(ENDERECO_VAZIO)
-  const [erroCep, setErroCep] = useState('')
+  const [digitado, setDigitado] = useState<EnderecoInformado>(ENDERECO_VAZIO)
   const [erro, setErro] = useState('')
   const [enviando, setEnviando] = useState(false)
 
-  async function consultarCep() {
-    const digitos = cep.replace(/\D/g, '')
-    setEndereco(null)
-    setErroCep('')
-    if (digitos.length !== 8) return
-
-    try {
-      setEndereco(await buscarEndereco(digitos))
-      setDigitarEndereco(false)
-    } catch (falha) {
-      if (falha instanceof ErroApi && CEP_FORA_DO_AR.includes(falha.codigo)) {
-        setDigitarEndereco(true)
-        setErroCep('Não conseguimos consultar o CEP agora. Preencha o endereço abaixo.')
-      } else {
-        setErroCep(falha instanceof ErroApi ? falha.message : 'CEP não encontrado.')
-      }
-    }
-  }
-
   function alterarEndereco(campo: keyof EnderecoInformado, valor: string) {
-    setEnderecoDigitado((atual) => ({ ...atual, [campo]: valor }))
+    setDigitado((atual) => ({ ...atual, [campo]: valor }))
   }
 
   async function enviar(evento: FormEvent) {
     evento.preventDefault()
     setErro('')
-    setEnviando(true)
 
+    if (!consulta.completo) {
+      setErro(`O CEP tem ${DIGITOS_DO_CEP} dígitos.`)
+      return
+    }
+
+    setEnviando(true)
     try {
       await cadastrar({
         nome,
         sobrenome,
         email,
         senha,
-        cep,
+        cep: consulta.cep,
         numero,
         complemento,
-        enderecoInformado: digitarEndereco ? enderecoDigitado : null,
+        enderecoInformado: consulta.foraDoAr ? digitado : null,
       })
       await entrar(email, senha)
       aoCadastrar()
@@ -110,13 +94,13 @@ export function FormularioCadastro({ aoCadastrar, aoVoltar }: Props) {
         <label className={estilos.campo}>
           CEP
           <input
-            value={cep}
-            onChange={(e) => setCep(e.target.value)}
-            onBlur={consultarCep}
+            value={consulta.cep}
+            onChange={(e) => consulta.alterarCep(e.target.value)}
+            onBlur={consulta.validarAoSair}
             required
             inputMode="numeric"
             autoComplete="postal-code"
-            placeholder="00000-000"
+            placeholder="01001-000"
           />
         </label>
         <label className={estilos.campo}>
@@ -125,33 +109,34 @@ export function FormularioCadastro({ aoCadastrar, aoVoltar }: Props) {
         </label>
       </div>
 
-      {endereco && (
+      {consulta.buscando && <p className={estilos.dica}>Consultando o CEP...</p>}
+      {consulta.endereco && (
         <p className={estilos.endereco}>
-          {endereco.rua}, {endereco.bairro} · {endereco.cidade}/{endereco.estado}
+          {consulta.endereco.rua}, {consulta.endereco.bairro} · {consulta.endereco.cidade}/{consulta.endereco.estado}
         </p>
       )}
-      {erroCep && <p className={estilos.dica}>{erroCep}</p>}
+      {consulta.erro && <p className={consulta.foraDoAr ? estilos.dica : estilos.erro}>{consulta.erro}</p>}
 
-      {digitarEndereco && (
+      {consulta.foraDoAr && (
         <>
           <label className={estilos.campo}>
             Rua
-            <input value={enderecoDigitado.rua} onChange={(e) => alterarEndereco('rua', e.target.value)} required />
+            <input value={digitado.rua} onChange={(e) => alterarEndereco('rua', e.target.value)} required />
           </label>
           <div className={estilos.linha}>
             <label className={estilos.campo}>
               Bairro
-              <input value={enderecoDigitado.bairro} onChange={(e) => alterarEndereco('bairro', e.target.value)} required />
+              <input value={digitado.bairro} onChange={(e) => alterarEndereco('bairro', e.target.value)} required />
             </label>
             <label className={estilos.campo}>
               Cidade
-              <input value={enderecoDigitado.cidade} onChange={(e) => alterarEndereco('cidade', e.target.value)} required />
+              <input value={digitado.cidade} onChange={(e) => alterarEndereco('cidade', e.target.value)} required />
             </label>
           </div>
           <label className={estilos.campo}>
             Estado (UF)
             <input
-              value={enderecoDigitado.estado}
+              value={digitado.estado}
               onChange={(e) => alterarEndereco('estado', e.target.value)}
               required
               maxLength={2}
@@ -171,7 +156,7 @@ export function FormularioCadastro({ aoCadastrar, aoVoltar }: Props) {
         </p>
       )}
 
-      <button className={estilos.botao} type="submit" disabled={enviando}>
+      <button className={estilos.botao} type="submit" disabled={enviando || consulta.buscando}>
         {enviando ? 'Criando a conta...' : 'Criar conta'}
       </button>
 
