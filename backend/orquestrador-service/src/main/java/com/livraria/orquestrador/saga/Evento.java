@@ -46,6 +46,11 @@ public class Evento {
         historico.add(new Historico(origem, status, mensagem, agora));
     }
 
+    public boolean foiDevolucao() {
+        return historico != null && historico.stream()
+                .anyMatch(registro -> registro.origem() == OrigemEvento.PEDIDO_SERVICE);
+    }
+
     @JsonAnySetter
     public void guardarCampoDesconhecido(String nome, Object valor) {
         camposDesconhecidos.put(nome, valor);

@@ -30,7 +30,10 @@ import com.livraria.pedido.evento.Evento;
 import com.livraria.pedido.evento.EventoService;
 import com.livraria.pedido.pedido.dto.NovaTentativaRequest;
 import com.livraria.pedido.pedido.dto.PedidoRequest;
+import com.livraria.pedido.pedido.dto.PedidoResponse;
 import com.livraria.pedido.pedido.exceptions.CartaoNaoInformadoException;
+import com.livraria.pedido.pedido.exceptions.DevolucaoNaoPermitidaException;
+import com.livraria.pedido.pedido.exceptions.FormaPagamentoNaoInformadaException;
 import com.livraria.pedido.pedido.exceptions.PedidoNaoEncontradoException;
 import com.livraria.pedido.pedido.exceptions.PedidoSemItensException;
 import com.livraria.pedido.pedido.exceptions.TentativaEmAndamentoException;
@@ -56,7 +59,9 @@ class PedidoServiceTest {
     private PedidoService pedidoService;
 
     private static final long USUARIO = 7L;
-    private static final Long CARTAO = 1L;
+    private static final String EMAIL = "leitor@livraria.com";
+    private static final DadosCartao CARTAO = new DadosCartao("token-1", "master", "credit_card", 1);
+    private static final DadosCartao OUTRO_CARTAO = new DadosCartao("token-2", "visa", "credit_card", 3);
 
     @BeforeEach
     void criarService() {
@@ -69,7 +74,7 @@ class PedidoServiceTest {
         devolverOPedidoSalvoComId("pedido-1");
         devolverOEventoSalvo();
 
-        Pedido pedido = pedidoService.criar(new PedidoRequest(List.of(DOM_CASMURRO), CARTAO), USUARIO);
+        Pedido pedido = pedidoService.criar(new PedidoRequest(List.of(DOM_CASMURRO), FormaPagamento.CARTAO, CARTAO, null), USUARIO, EMAIL);
 
         assertThat(pedido.getId()).isEqualTo("pedido-1");
         assertThat(pedido.getItens()).containsExactly(DOM_CASMURRO);
@@ -82,7 +87,7 @@ class PedidoServiceTest {
         devolverOPedidoSalvoComId("pedido-1");
         devolverOEventoSalvo();
 
-        Pedido pedido = pedidoService.criar(new PedidoRequest(List.of(DOM_CASMURRO), CARTAO), USUARIO);
+        Pedido pedido = pedidoService.criar(new PedidoRequest(List.of(DOM_CASMURRO), FormaPagamento.CARTAO, CARTAO, null), USUARIO, EMAIL);
 
         ArgumentCaptor<Evento> capturado = ArgumentCaptor.forClass(Evento.class);
         verify(sagaProducer).iniciar(capturado.capture());
@@ -95,7 +100,7 @@ class PedidoServiceTest {
 
     @Test
     void recusa_pedido_sem_itens() {
-        assertThatThrownBy(() -> pedidoService.criar(new PedidoRequest(List.of(), CARTAO), USUARIO))
+        assertThatThrownBy(() -> pedidoService.criar(new PedidoRequest(List.of(), FormaPagamento.CARTAO, CARTAO, null), USUARIO, EMAIL))
                 .isInstanceOf(PedidoSemItensException.class);
 
         verify(pedidoRepository, never()).save(any());
@@ -104,7 +109,7 @@ class PedidoServiceTest {
 
     @Test
     void recusa_pedido_com_itens_nulos() {
-        assertThatThrownBy(() -> pedidoService.criar(new PedidoRequest(null, CARTAO), USUARIO))
+        assertThatThrownBy(() -> pedidoService.criar(new PedidoRequest(null, FormaPagamento.CARTAO, CARTAO, null), USUARIO, EMAIL))
                 .isInstanceOf(PedidoSemItensException.class);
     }
 
@@ -113,18 +118,78 @@ class PedidoServiceTest {
         devolverOPedidoSalvoComId("pedido-1");
         devolverOEventoSalvo();
 
-        Pedido pedido = pedidoService.criar(new PedidoRequest(List.of(DOM_CASMURRO), CARTAO), USUARIO);
+        Pedido pedido = pedidoService.criar(new PedidoRequest(List.of(DOM_CASMURRO), FormaPagamento.CARTAO, CARTAO, null), USUARIO, EMAIL);
 
         assertThat(pedido.getUsuarioId()).isEqualTo(USUARIO);
-        assertThat(pedido.getCartaoId()).isEqualTo(CARTAO);
+        assertThat(pedido.getFormaPagamento()).isEqualTo(FormaPagamento.CARTAO);
+        assertThat(pedido.getCartao()).isEqualTo(CARTAO);
+    }
+
+    @Test
+    void o_pedido_guarda_uma_copia_do_endereco_de_entrega() {
+        devolverOPedidoSalvoComId("pedido-1");
+        devolverOEventoSalvo();
+        EnderecoEntrega endereco = new EnderecoEntrega("89042200", "Rua Guabiruba", "100", null, "Água Verde",
+                "Blumenau", "SC");
+
+        Pedido pedido = pedidoService.criar(new PedidoRequest(List.of(DOM_CASMURRO), FormaPagamento.CARTAO, CARTAO, endereco), USUARIO, EMAIL);
+
+        assertThat(pedido.getEnderecoEntrega()).isEqualTo(endereco);
+        assertThat(PedidoResponse.de(pedido).enderecoEntrega().cidade()).isEqualTo("Blumenau");
     }
 
     @Test
     void recusa_pedido_sem_cartao() {
-        assertThatThrownBy(() -> pedidoService.criar(new PedidoRequest(List.of(DOM_CASMURRO), null), USUARIO))
+        assertThatThrownBy(() -> pedidoService.criar(new PedidoRequest(List.of(DOM_CASMURRO), FormaPagamento.CARTAO, null, null), USUARIO, EMAIL))
                 .isInstanceOf(CartaoNaoInformadoException.class);
 
         verify(pedidoRepository, never()).save(any());
+    }
+
+    @Test
+    void recusa_pedido_com_cartao_sem_token() {
+        DadosCartao semToken = new DadosCartao(" ", "master", "credit_card", 1);
+
+        assertThatThrownBy(() -> pedidoService.criar(
+                new PedidoRequest(List.of(DOM_CASMURRO), FormaPagamento.CARTAO, semToken, null), USUARIO, EMAIL))
+                .isInstanceOf(CartaoNaoInformadoException.class);
+    }
+
+    @Test
+    void recusa_pedido_sem_forma_de_pagamento() {
+        assertThatThrownBy(() -> pedidoService.criar(
+                new PedidoRequest(List.of(DOM_CASMURRO), null, CARTAO, null), USUARIO, EMAIL))
+                .isInstanceOf(FormaPagamentoNaoInformadaException.class);
+
+        verify(pedidoRepository, never()).save(any());
+    }
+
+    @Test
+    void pedido_no_pix_nao_precisa_de_cartao() {
+        devolverOPedidoSalvoComId("pedido-1");
+        devolverOEventoSalvo();
+
+        Pedido pedido = pedidoService.criar(
+                new PedidoRequest(List.of(DOM_CASMURRO), FormaPagamento.PIX, null, null), USUARIO, EMAIL);
+
+        assertThat(pedido.getFormaPagamento()).isEqualTo(FormaPagamento.PIX);
+        assertThat(pedido.getCartao()).isNull();
+    }
+
+    @Test
+    void nova_tentativa_pode_trocar_o_cartao_pelo_pix() {
+        Pedido pedido = pedidoComPagamentoRecusado();
+        when(pedidoRepository.findByIdAndUsuarioId("pedido-1", USUARIO)).thenReturn(Optional.of(pedido));
+        when(pedidoRepository.save(pedido)).thenReturn(pedido);
+        devolverOEventoSalvo();
+
+        Pedido emAndamento = pedidoService.tentarDeNovo("pedido-1",
+                new NovaTentativaRequest(FormaPagamento.PIX, null), USUARIO, EMAIL);
+
+        assertThat(emAndamento.getFormaPagamento()).isEqualTo(FormaPagamento.PIX);
+        assertThat(emAndamento.getCartao()).isNull();
+        assertThat(emAndamento.getTentativas()).singleElement()
+                .satisfies(tentativa -> assertThat(tentativa.forma()).isEqualTo(FormaPagamento.CARTAO));
     }
 
     @Test
@@ -132,7 +197,7 @@ class PedidoServiceTest {
         devolverOPedidoSalvoComId("pedido-1");
         devolverOEventoSalvo();
 
-        Pedido pedido = pedidoService.criar(new PedidoRequest(List.of(DOM_CASMURRO), CARTAO), USUARIO);
+        Pedido pedido = pedidoService.criar(new PedidoRequest(List.of(DOM_CASMURRO), FormaPagamento.CARTAO, CARTAO, null), USUARIO, EMAIL);
 
         assertThat(pedido.getStatus()).isEqualTo(StatusPedido.PROCESSANDO);
         assertThat(pedido.getTentativas()).isEmpty();
@@ -154,11 +219,11 @@ class PedidoServiceTest {
         when(pedidoRepository.save(pedido)).thenReturn(pedido);
         devolverOEventoSalvo();
 
-        Pedido emAndamento = pedidoService.tentarDeNovo("pedido-1", new NovaTentativaRequest(2L), USUARIO);
+        Pedido emAndamento = pedidoService.tentarDeNovo("pedido-1", new NovaTentativaRequest(FormaPagamento.CARTAO, OUTRO_CARTAO), USUARIO, EMAIL);
 
         assertThat(emAndamento.getStatus()).isEqualTo(StatusPedido.PROCESSANDO);
         assertThat(emAndamento.getMotivo()).isNull();
-        assertThat(emAndamento.getCartaoId()).isEqualTo(2L);
+        assertThat(emAndamento.getCartao()).isEqualTo(OUTRO_CARTAO);
         assertThat(emAndamento.getTransacaoId()).isNotEqualTo(transacaoRecusada);
         assertThat(emAndamento.getTentativas()).singleElement()
                 .satisfies(tentativa -> assertThat(tentativa.transacaoId()).isEqualTo(transacaoRecusada));
@@ -166,7 +231,7 @@ class PedidoServiceTest {
         ArgumentCaptor<Evento> capturado = ArgumentCaptor.forClass(Evento.class);
         verify(sagaProducer).iniciar(capturado.capture());
         assertThat(capturado.getValue().getTransacaoId()).isEqualTo(emAndamento.getTransacaoId());
-        assertThat(capturado.getValue().getPedido().getCartaoId()).isEqualTo(2L);
+        assertThat(capturado.getValue().getPedido().getCartao()).isEqualTo(OUTRO_CARTAO);
     }
 
     @Test
@@ -176,7 +241,7 @@ class PedidoServiceTest {
                 LocalDateTime.now(OUTUBRO_DE_2026));
         when(pedidoRepository.findByIdAndUsuarioId("pedido-1", USUARIO)).thenReturn(Optional.of(pedido));
 
-        assertThatThrownBy(() -> pedidoService.tentarDeNovo("pedido-1", new NovaTentativaRequest(2L), USUARIO))
+        assertThatThrownBy(() -> pedidoService.tentarDeNovo("pedido-1", new NovaTentativaRequest(FormaPagamento.CARTAO, OUTRO_CARTAO), USUARIO, EMAIL))
                 .isInstanceOf(TentativaNaoPermitidaException.class);
 
         verify(pedidoRepository, never()).save(any());
@@ -188,7 +253,7 @@ class PedidoServiceTest {
         when(pedidoRepository.findByIdAndUsuarioId("pedido-1", USUARIO))
                 .thenReturn(Optional.of(pedidoComPagamentoRecusado()));
 
-        assertThatThrownBy(() -> pedidoService.tentarDeNovo("pedido-1", new NovaTentativaRequest(null), USUARIO))
+        assertThatThrownBy(() -> pedidoService.tentarDeNovo("pedido-1", new NovaTentativaRequest(FormaPagamento.CARTAO, null), USUARIO, EMAIL))
                 .isInstanceOf(CartaoNaoInformadoException.class);
 
         verify(sagaProducer, never()).iniciar(any());
@@ -200,14 +265,62 @@ class PedidoServiceTest {
         when(pedidoRepository.findByIdAndUsuarioId("pedido-1", USUARIO)).thenReturn(Optional.of(pedido));
         when(pedidoRepository.save(pedido)).thenThrow(new OptimisticLockingFailureException("versao antiga"));
 
-        assertThatThrownBy(() -> pedidoService.tentarDeNovo("pedido-1", new NovaTentativaRequest(2L), USUARIO))
+        assertThatThrownBy(() -> pedidoService.tentarDeNovo("pedido-1", new NovaTentativaRequest(FormaPagamento.CARTAO, OUTRO_CARTAO), USUARIO, EMAIL))
                 .isInstanceOf(TentativaEmAndamentoException.class);
 
         verify(sagaProducer, never()).iniciar(any());
     }
 
+    @Test
+    void devolucao_do_pedido_concluido_dispara_a_compensacao_da_mesma_transacao() {
+        Pedido pedido = pedidoConcluido();
+        when(pedidoRepository.findByIdAndUsuarioId("pedido-1", USUARIO)).thenReturn(Optional.of(pedido));
+        when(pedidoRepository.save(pedido)).thenReturn(pedido);
+        when(eventoService.buscar(any(), any())).thenReturn(new Evento(pedido, LocalDateTime.now(OUTUBRO_DE_2026)));
+        devolverOEventoSalvo();
+
+        Pedido devolvendo = pedidoService.devolver("pedido-1", USUARIO);
+
+        assertThat(devolvendo.getStatus()).isEqualTo(StatusPedido.DEVOLVENDO);
+        ArgumentCaptor<Evento> capturado = ArgumentCaptor.forClass(Evento.class);
+        verify(sagaProducer).compensar(capturado.capture());
+        assertThat(capturado.getValue().getTransacaoId()).isEqualTo("transacao-1");
+        assertThat(capturado.getValue().getOrigem()).isEqualTo("PEDIDO_SERVICE");
+        assertThat(capturado.getValue().getStatus()).isEqualTo("ROLLBACK_PENDENTE");
+    }
+
+    @Test
+    void nao_devolve_um_pedido_que_nao_foi_concluido() {
+        when(pedidoRepository.findByIdAndUsuarioId("pedido-1", USUARIO))
+                .thenReturn(Optional.of(pedidoComPagamentoRecusado()));
+
+        assertThatThrownBy(() -> pedidoService.devolver("pedido-1", USUARIO))
+                .isInstanceOf(DevolucaoNaoPermitidaException.class);
+
+        verify(sagaProducer, never()).compensar(any());
+    }
+
+    @Test
+    void clique_duplo_nao_devolve_duas_vezes() {
+        Pedido pedido = pedidoConcluido();
+        when(pedidoRepository.findByIdAndUsuarioId("pedido-1", USUARIO)).thenReturn(Optional.of(pedido));
+        when(pedidoRepository.save(pedido)).thenThrow(new OptimisticLockingFailureException("versao antiga"));
+        when(eventoService.buscar(any(), any())).thenReturn(new Evento(pedido, LocalDateTime.now(OUTUBRO_DE_2026)));
+
+        assertThatThrownBy(() -> pedidoService.devolver("pedido-1", USUARIO))
+                .isInstanceOf(DevolucaoNaoPermitidaException.class);
+
+        verify(sagaProducer, never()).compensar(any());
+    }
+
+    private Pedido pedidoConcluido() {
+        Pedido pedido = pedidoSalvo();
+        pedido.finalizar("transacao-1", StatusPedido.CONCLUIDO, null, LocalDateTime.now(OUTUBRO_DE_2026));
+        return pedido;
+    }
+
     private Pedido pedidoSalvo() {
-        Pedido pedido = new Pedido(List.of(DOM_CASMURRO), USUARIO, CARTAO, "transacao-1",
+        Pedido pedido = new Pedido(List.of(DOM_CASMURRO), USUARIO, FormaPagamento.CARTAO, CARTAO, "transacao-1",
                 LocalDateTime.now(OUTUBRO_DE_2026));
         pedido.setId("pedido-1");
         return pedido;

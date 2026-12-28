@@ -22,7 +22,7 @@ public class PedidoController {
 
     @PostMapping
     public ResponseEntity<PedidoResponse> criar(@RequestBody PedidoRequest request) {
-        Pedido criado = pedidoService.criar(request, usuarioAutenticado.id());
+        Pedido criado = pedidoService.criar(request, usuarioAutenticado.id(), usuarioAutenticado.email());
         return ResponseEntity.accepted().body(PedidoResponse.de(criado));
     }
 
@@ -34,7 +34,13 @@ public class PedidoController {
     @PostMapping("/{id}/tentativas")
     public ResponseEntity<PedidoResponse> tentarDeNovo(@PathVariable String id,
                                                        @RequestBody NovaTentativaRequest request){
-        Pedido pedido = pedidoService.tentarDeNovo(id, request, usuarioAutenticado.id());
+        Pedido pedido = pedidoService.tentarDeNovo(id, request, usuarioAutenticado.id(), usuarioAutenticado.email());
+        return ResponseEntity.accepted().body(PedidoResponse.de(pedido));
+    }
+
+    @PostMapping("/{id}/devolucao")
+    public ResponseEntity<PedidoResponse> devolver(@PathVariable String id) {
+        Pedido pedido = pedidoService.devolver(id, usuarioAutenticado.id());
         return ResponseEntity.accepted().body(PedidoResponse.de(pedido));
     }
 }

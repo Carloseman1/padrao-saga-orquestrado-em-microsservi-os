@@ -28,7 +28,7 @@ public class OrquestradorProducer {
 
     public void enviar(Evento evento) {
         String payload = conversorJson.paraJson(evento);
-        log.info("Registrando na outbox a resposta para o topico {}: {}", topicoOrquestrador, payload);
+        log.info("Registrando na outbox a resposta da transação {} para o topico {}", evento.getTransacaoId(), topicoOrquestrador);
         outboxRepository.save(new MensagemOutbox(
                 topicoOrquestrador, evento.getPedido().getId(), payload, LocalDateTime.now(clock)));
     }

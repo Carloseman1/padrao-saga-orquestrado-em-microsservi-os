@@ -19,7 +19,7 @@ export default defineConfig({
       '/api/usuarios': servicos.usuario,
       '/api/endereco': servicos.usuario,
       '/api/sessao': servicos.usuario,
-      '/api/cartoes': servicos.pagamento,
+      '/api/pagamentos': servicos.pagamento,
       '/api/livros': servicos.catalogo,
       '/api/estoques': servicos.estoque,
     },

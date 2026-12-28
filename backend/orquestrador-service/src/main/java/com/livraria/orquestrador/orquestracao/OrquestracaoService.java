@@ -42,8 +42,9 @@ public class OrquestracaoService {
     }
 
     public void finalizarComFalha(Evento evento) {
-        evento.registrar(OrigemEvento.ORQUESTRADOR, StatusSaga.FALHA, "Saga finalizada com erros.", agora());
-        log.info("Saga finalizada com erros para o evento {}", evento.getId());
+        String mensagem = evento.foiDevolucao() ? "Devolução concluída." : "Saga finalizada com erros.";
+        evento.registrar(OrigemEvento.ORQUESTRADOR, StatusSaga.FALHA, mensagem, agora());
+        log.info("{} Evento {}", mensagem, evento.getId());
         sagaProducer.enviar(evento, Topico.NOTIFICAR_FIM);
     }
 

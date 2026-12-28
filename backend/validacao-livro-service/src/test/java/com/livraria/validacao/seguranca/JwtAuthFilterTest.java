@@ -2,7 +2,6 @@ package com.livraria.validacao.seguranca;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.nio.charset.StandardCharsets;
 import java.util.Date;
 
 import org.junit.jupiter.api.Test;
@@ -14,7 +13,6 @@ import org.springframework.mock.web.MockHttpServletResponse;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 import io.jsonwebtoken.Jwts;
-import io.jsonwebtoken.security.Keys;
 import jakarta.servlet.http.Cookie;
 
 class JwtAuthFilterTest {
@@ -101,7 +99,7 @@ class JwtAuthFilterTest {
                 .subject(EMAIL)
                 .claim("usuarioId", 7L)
                 .expiration(new Date(System.currentTimeMillis() + validadeEmMs))
-                .signWith(Keys.hmacShaKeyFor(segredo.getBytes(StandardCharsets.UTF_8)))
+                .encryptWith(JwtService.chaveDeCriptografia(segredo), Jwts.ENC.A256GCM)
                 .compact();
     }
 }

@@ -4,5 +4,7 @@ public enum StatusPedido {
     PROCESSANDO,
     CONCLUIDO,
     PAGAMENTO_RECUSADO,
-    FALHOU
+    FALHOU,
+    DEVOLVENDO,
+    DEVOLVIDO
 }

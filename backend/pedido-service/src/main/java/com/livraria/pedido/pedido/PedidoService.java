@@ -5,6 +5,7 @@ import java.time.LocalDateTime;
 import java.util.UUID;
 
 import com.livraria.pedido.pedido.dto.NovaTentativaRequest;
+import com.livraria.pedido.pedido.exceptions.DevolucaoNaoPermitidaException;
 import com.livraria.pedido.pedido.exceptions.PedidoNaoEncontradoException;
 import com.livraria.pedido.pedido.exceptions.TentativaEmAndamentoException;
 import org.springframework.dao.OptimisticLockingFailureException;
@@ -13,6 +14,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import com.livraria.pedido.evento.Evento;
 import com.livraria.pedido.evento.EventoService;
+import com.livraria.pedido.evento.dto.FiltrosEvento;
 import com.livraria.pedido.pedido.dto.PedidoRequest;
 import com.livraria.pedido.saga.SagaProducer;
 
@@ -34,9 +36,12 @@ public class PedidoService {
         this.clock = clock;
     }
 
-    public Pedido criar(PedidoRequest request, Long usuarioId) {
-        Pedido novo = new Pedido(request.itens(), usuarioId, request.cartaoId(), novaTransacaoId(),
+    public Pedido criar(PedidoRequest request, Long usuarioId, String emailComprador) {
+        Pedido novo = new Pedido(request.itens(), usuarioId, request.formaPagamento(), request.cartao(),
+                novaTransacaoId(),
                 LocalDateTime.now(clock));
+        novo.setEmailComprador(emailComprador);
+        novo.setEnderecoEntrega(request.enderecoEntrega());
         return iniciarSaga(novo);
     }
 
@@ -45,14 +50,32 @@ public class PedidoService {
                 .orElseThrow(PedidoNaoEncontradoException::new);
     }
 
-    public Pedido tentarDeNovo(String pedidoId, NovaTentativaRequest request, Long usuarioId){
+    public Pedido tentarDeNovo(String pedidoId, NovaTentativaRequest request, Long usuarioId, String emailComprador){
         Pedido pedido = buscar(pedidoId, usuarioId);
-        pedido.novaTentativa(request.cartaoId(), novaTransacaoId());
+        pedido.novaTentativa(request.formaPagamento(), request.cartao(), novaTransacaoId());
+        pedido.setEmailComprador(emailComprador);
 
         try{
             return iniciarSaga(pedido);
         }catch (OptimisticLockingFailureException ex){
             throw new TentativaEmAndamentoException();
+        }
+    }
+
+    public Pedido devolver(String pedidoId, Long usuarioId) {
+        Pedido pedido = buscar(pedidoId, usuarioId);
+        pedido.solicitarDevolucao();
+        Evento evento = eventoService.buscar(new FiltrosEvento(pedidoId, null), usuarioId);
+        evento.solicitarDevolucao(LocalDateTime.now(clock));
+
+        try {
+            return transacao.execute(status -> {
+                Pedido salvo = pedidoRepository.save(pedido);
+                sagaProducer.compensar(eventoService.salvar(evento));
+                return salvo;
+            });
+        } catch (OptimisticLockingFailureException ex) {
+            throw new DevolucaoNaoPermitidaException();
         }
     }
 

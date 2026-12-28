@@ -1,10 +1,43 @@
 # Saga orquestrada com microsserviços
 
-Projeto de estudo do padrão Saga orquestrado. O domínio é uma livraria: um pedido passa pela validação dos livros, pela baixa de estoque, pelo pagamento e pela emissão da NF-e, cada etapa num serviço com seu próprio banco. Como não dá pra ter uma transação única entre bancos diferentes, um orquestrador coordena as etapas pelo Kafka e, se alguma falhar, manda desfazer as que já tinham rodado.
+Projeto de estudo: uma livraria online completa, da vitrine à entrega simulada, feita para resolver um problema comum em sistemas divididos em vários serviços: **o que fazer quando uma compra falha no meio do caminho**.
+
+## Resumo
+
+**O problema.** Uma compra passa por catálogo, estoque, pagamento e nota fiscal. Cada parte é um sistema separado, com o próprio banco de dados. Se o pagamento for recusado depois que o livro saiu do estoque, alguém precisa devolver esse livro. Sem isso, a loja perde venda, ou pior, cobra por algo que não vai entregar.
+
+**A solução.** Um serviço central, o orquestrador, coordena a compra etapa por etapa. Se uma delas falha, ele manda desfazer as anteriores, na ordem inversa. Esse padrão se chama **Saga orquestrada**.
+
+```mermaid
+flowchart LR
+    A[Pedido] --> B[Valida os livros] --> C[Baixa o estoque] --> D[Cobra o pagamento] --> E[Emite a nota] --> F([Pedido concluído])
+    D -. recusado .-> G[Devolve ao estoque] -.-> H([Cliente pode pagar de novo])
+```
+
+**O que dá para fazer na loja**
+
+- Buscar livros, montar o carrinho e escolher o endereço de entrega.
+- Pagar com cartão, em parcelas, ou com Pix, pelo Mercado Pago em modo de teste.
+- Acompanhar cada etapa do pedido na tela.
+- Tentar outro pagamento quando o primeiro é recusado, sem refazer o pedido.
+- Devolver um pedido entregue, o que estorna o pagamento e devolve os livros ao estoque.
+
+**O que o projeto garante**
+
+| Situação | O que acontece |
+|---|---|
+| Uma etapa falha | As anteriores são desfeitas automaticamente |
+| Um serviço sai do ar | A mensagem espera na fila e é processada quando ele volta |
+| A mesma mensagem chega duas vezes | O cliente não é cobrado duas vezes |
+| O cliente digita o cartão | O número e o CVV vão direto ao Mercado Pago e nunca passam pela livraria |
+
+**O que é simulado.** Nenhum dinheiro real circula: o Mercado Pago está em modo de teste. A emissão da nota fiscal e a entrega também são simuladas. As limitações conhecidas estão em [O que ainda falta](#o-que-ainda-falta).
+
+**Por onde continuar:** para ver funcionando, vá em [Como rodar](#como-rodar). Para entender por dentro, em [Arquitetura](#arquitetura). Para ver o raciocínio, em [Decisões que tomei](#decisões-que-tomei) e [Desafios que me travaram](#desafios-que-me-travaram).
 
 ## Tecnologias
 
-Java 21, Spring Boot 3.5, Apache Kafka, PostgreSQL 16 com Flyway, MongoDB 7 e Docker. O login usa JWT (jjwt) gravado em cookie e senha com BCrypt. O Redpanda Console sobe junto para ver as mensagens no Kafka. Os testes usam JUnit 5, Mockito e AssertJ, e os de integração do pagamento e do estoque usam Testcontainers para subir um PostgreSQL e um Kafka de verdade (precisam do Docker rodando).
+Java 21, Spring Boot 3.5, Apache Kafka, PostgreSQL 16 com Flyway, MongoDB 7 e Docker. O front é React 19 com TypeScript e Vite, e o pagamento usa a API do Mercado Pago. O login usa JWT criptografado (jjwt), gravado em cookie, e senha com BCrypt. O Redpanda Console sobe junto para ver as mensagens no Kafka. Os testes usam JUnit 5, Mockito e AssertJ, e os de integração usam Testcontainers para subir os bancos e o Kafka de verdade (precisam do Docker rodando).
 
 ## Como rodar
 
@@ -36,6 +69,19 @@ Depois é rodar a classe `*Application` de cada serviço, ou `./mvnw spring-boot
 
 Se os containers dos serviços estiverem rodando, não suba os mesmos serviços pelo `mvnw`, as portas já vão estar ocupadas.
 
+### Chaves do Mercado Pago
+
+O pagamento usa o Mercado Pago em modo de teste. As chaves não vão para o Git, então cada máquina precisa das suas. No painel do Mercado Pago Developers, entre com a conta do **vendedor de teste**, abra a aplicação e copie as credenciais de produção dela.
+
+| Arquivo | Copie de | Variável | Chave |
+|---|---|---|---|
+| `backend/pagamento-service/.env` | `backend/pagamento-service/.env.example` | `MP_ACCESS_TOKEN` | Access Token (secreta) |
+| `frontend/.env.local` | `frontend/.env.example` | `VITE_MP_PUBLIC_KEY` | Public Key |
+
+Preencha antes de rodar o `build.py`. Sem as chaves tudo sobe, mas os pagamentos são recusados.
+
+Para comprar pelo site, use o Mastercard de teste `5031 4332 1540 6351`, validade `11/30` e CVV `123`. O nome do titular define o resultado: `APRO` aprova e `OTHE` recusa. O Pix de teste é aprovado sozinho, e a loja confirma em cerca de 30 segundos.
+
 ### Vendo a saga funcionar
 
 Com tudo no ar, o `demo.py` faz pedidos de exemplo e mostra cada etapa por onde o pedido passou, com o tempo de cada uma e o link do documento no MongoDB:
@@ -61,7 +107,7 @@ Ele roda seis cenários: compra aprovada, falha no estoque, falha no pagamento, 
 
 O mais fácil é pelo Swagger: http://localhost:3000/swagger-ui.html
 
-Ou pelo curl. O pedido exige login e um cartão do usuário, então primeiro entre com o cliente de demonstração, que a migration já cadastra. O cookie da sessão fica no arquivo `sessao.txt`:
+Ou pelo curl. O pedido exige login, então primeiro entre com o cliente de demonstração, que a migration já cadastra. O cookie da sessão fica no arquivo `sessao.txt`:
 
 ```bash
 curl -c sessao.txt -X POST http://localhost:8093/api/usuarios/login \
@@ -69,20 +115,12 @@ curl -c sessao.txt -X POST http://localhost:8093/api/usuarios/login \
   -d '{"email":"cliente@livraria.com","senha":"Cliente@123"}'
 ```
 
-Depois cadastre um cartão. O número é de um cartão de teste, não de um cartão real:
-
-```bash
-curl -b sessao.txt -X POST http://localhost:8091/api/cartoes \
-  -H "Content-Type: application/json" \
-  -d '{"numero":"4111111111111111","nomeTitular":"CLIENTE DEMONSTRACAO","validadeMes":12,"validadeAno":2029,"cvv":"123"}'
-```
-
-Com o `id` do cartão, faça o pedido. O preço cobrado é o do catálogo, mesmo que o `valorUnitario` enviado seja outro:
+Depois faça o pedido no Pix. O preço cobrado é o do catálogo, mesmo que o `valorUnitario` enviado seja outro:
 
 ```bash
 curl -b sessao.txt -X POST http://localhost:3000/api/pedidos \
   -H "Content-Type: application/json" \
-  -d '{"cartaoId":<id do cartão>,"itens":[{"livro":{"codigo":"DOM_CASMURRO","valorUnitario":39.90},"quantidade":2}]}'
+  -d '{"formaPagamento":"PIX","itens":[{"livro":{"codigo":"DOM_CASMURRO","valorUnitario":39.90},"quantidade":2}]}'
 ```
 
 Com o `id` que volta na resposta dá pra acompanhar a saga:
@@ -112,7 +150,7 @@ As mensagens trocadas no Kafka aparecem no Redpanda Console, em http://localhost
 | mongo-express (tela do MongoDB) | 8082 |
 | Kafka | 9092 |
 | MongoDB | 27017 |
-| PostgreSQL (validação, pagamento, estoque, usuário, fiscal) | 5432, 5433, 5434, 5435, 5436 |
+| PostgreSQL (validação, pagamento, estoque, usuário, fiscal) | 5437, 5433, 5434, 5435, 5436 |
 
 Usuário e senha dos bancos estão no `docker-compose.yml`. São só de desenvolvimento.
 
@@ -120,7 +158,7 @@ Usuário e senha dos bancos estão no `docker-compose.yml`. São só de desenvol
 
 ```mermaid
 flowchart LR
-    cliente([Cliente / Swagger])
+    cliente([Site / Swagger])
 
     subgraph pedido [pedido-service :3000]
         api[API REST]
@@ -140,6 +178,10 @@ flowchart LR
     est[estoque-service]
     pg3[(PostgreSQL<br/>estoque-db)]
 
+    fis[fiscal-service<br/>SEFAZ simulada]
+    pg5[(PostgreSQL<br/>fiscal-db)]
+    mp([Mercado Pago])
+
     usu[usuario-service]
     pg4[(PostgreSQL<br/>usuario-db)]
     viacep([ViaCEP])
@@ -157,10 +199,14 @@ flowchart LR
     kafka <--> val
     kafka <--> pag
     kafka <--> est
+    kafka <--> fis
 
     val --- pg1
     pag --- pg2
+    pag -- HTTP --> mp
+    cliente -- dados do cartão --> mp
     est --- pg3
+    fis --- pg5
 ```
 
 Na saga, quem recebe o pedido é o pedido-service. Ele grava o pedido no MongoDB e publica o evento em `inicio-saga`. Daí pra frente tudo acontece pelo Kafka, e o resultado final volta pra ele no tópico `notificar-fim`.
@@ -175,23 +221,25 @@ O fiscal-service emite e cancela a NF-e do pedido. Ele conversa com uma SEFAZ si
 
 ## Síncrono e assíncrono
 
-A regra que segui: **o usuário fala com os serviços de forma síncrona (HTTP), e os serviços falam entre si de forma assíncrona (Kafka)**. A única chamada síncrona entre sistemas é a consulta de CEP no ViaCEP.
+A regra que segui: **o usuário fala com os serviços de forma síncrona (HTTP), e os serviços falam entre si de forma assíncrona (Kafka)**. As únicas chamadas síncronas a outros sistemas são a consulta de CEP no ViaCEP e a cobrança no Mercado Pago.
 
 | Ação do usuário | Serviço | Como | O que volta na hora |
 |---|---|---|---|
 | Criar pedido | pedido-service | HTTP para registrar, Kafka para processar | `202` com o `id` do pedido e o status `PROCESSANDO` |
 | Consultar o pedido | pedido-service | HTTP | Status, motivo da falha e as tentativas de pagamento |
-| Pagar de novo com outro cartão | pedido-service | HTTP para registrar, Kafka para processar | `202` com o pedido de volta em `PROCESSANDO` |
+| Pagar de novo com outro cartão ou Pix | pedido-service | HTTP para registrar, Kafka para processar | `202` com o pedido de volta em `PROCESSANDO` |
 | Cadastrar livro no catálogo | validacao-livro-service | HTTP, e o estoque é avisado pelo Kafka (`livro-cadastrado`) | O livro cadastrado |
 | Registrar entrada de estoque | estoque-service | HTTP | O estoque atualizado |
 | Consultar CEP, cadastrar-se, login e logout | usuario-service | HTTP, e o CEP é consultado no ViaCEP também por HTTP | Endereço, usuário ou cookie de sessão |
-| Cadastrar e listar cartões | pagamento-service | HTTP | O cartão mascarado |
+| Consultar o pagamento | pagamento-service | HTTP | Status, parcelas, total pago e o QR Code do Pix |
 
 **Por que a saga é assíncrona.** Se o pedido-service chamasse validação, estoque e pagamento por HTTP, o usuário esperaria os três e qualquer um fora do ar derrubaria a compra. Pelo Kafka, se o estoque cair, a mensagem espera na fila e é processada quando ele voltar. O custo é que o resultado não volta na resposta do `POST`: o cliente consulta depois no `GET /api/pedidos/{id}`.
 
-**Login sem chamada a cada requisição**. O usuario-service gera o JWT e o grava num cookie `HttpOnly` com `SameSite=Strict`. O navegador envia o cookie sozinho, e cada serviço confere a assinatura do token com o mesmo segredo, sem perguntar nada ao usuario-service. Se ele cair, quem já está logado continua comprando, só o login para. A contrapartida é que o logout só invalida o token no próprio usuario-service; nos outros ele vale até expirar, que hoje é 1 hora.
+**Login sem chamada a cada requisição**. O usuario-service gera o JWT e o grava num cookie `HttpOnly` com `SameSite=Strict`. O navegador envia o cookie sozinho, e cada serviço abre o token, que é criptografado, com o mesmo segredo, sem perguntar nada ao usuario-service. Se ele cair, quem já está logado continua comprando, só o login para. A contrapartida é que o logout só invalida o token no próprio usuario-service; nos outros ele vale até expirar, que hoje é 1 hora.
 
-**Cartão em dois momentos**. O cadastro é síncrono: o pagamento-service valida, criptografa e responde na hora. O uso é assíncrono: o pedido leva só o `cartaoId`, o `usuarioId` vem do token, e é na etapa de pagamento da saga que o pagamento-service confere se o cartão existe, é daquele usuário e não está vencido. Se não estiver, responde `ROLLBACK_PENDENTE` e a saga se desfaz como em qualquer outra falha. Não validei o cartão no momento do pedido porque isso obrigaria o pedido-service a chamar o pagamento por HTTP, e com o pagamento fora do ar ninguém conseguiria nem registrar o pedido. O número do cartão nunca passa pelo Kafka. O CVV é validado no cadastro e descartado: pelo PCI DSS, o código de segurança não pode ser guardado depois da autorização, nem criptografado.
+**Cartão sem passar pela livraria**. Os campos do cartão são do próprio Mercado Pago, dentro da página. O navegador recebe um token de uso único, e é só ele que o pedido leva, junto com a bandeira e as parcelas. O número e o CVV nunca chegam aos serviços nem ao Kafka. A cobrança é assíncrona: na etapa de pagamento da saga, o pagamento-service cria a ordem no Mercado Pago. Se for recusada, responde `ROLLBACK_PENDENTE` e a saga se desfaz como em qualquer outra falha.
+
+**Pix com prazo**. O pagamento-service guarda o QR Code e a saga fica parada até o Mercado Pago confirmar. Ele consulta as ordens pendentes a cada 5 segundos. O cliente tem 6 minutos; depois disso, a ordem é cancelada e a saga volta.
 
 ## Como a saga funciona
 
@@ -199,7 +247,9 @@ No caminho feliz a ordem é validação, estoque, pagamento e NF-e. O estoque ve
 
 **Status do pedido e status da saga são coisas diferentes.** O status da saga (`SUCESSO`, `ROLLBACK_PENDENTE`, `FALHA`) coordena os serviços e não é mostrado ao cliente. O status do pedido é o que o cliente vê, e só o pedido-service o guarda. Por isso ele não viaja no evento do Kafka.
 
-**Pagar de novo sem refazer o pedido.** Se o cartão for recusado, o cliente escolhe outro cartão e chama `POST /api/pedidos/{id}/tentativas`. O mesmo pedido ganha uma transação nova e uma saga nova, e cada tentativa fica registrada no pedido com o resultado e o motivo. Só um pedido em `PAGAMENTO_RECUSADO` aceita outra tentativa: um pedido sem estoque não se resolve trocando o cartão, e um pedido concluído seria cobrado duas vezes. Quando o fim de uma saga chega, o pedido-service confere se a transação é a da tentativa atual; uma mensagem atrasada de uma tentativa antiga fica registrada no histórico, mas não muda o status. Dois cliques ao mesmo tempo em "pagar" são barrados pelo `@Version` do pedido: o segundo recebe `409 TENTATIVA_EM_ANDAMENTO`.
+**Pagar de novo sem refazer o pedido.** Se o pagamento for recusado, o cliente escolhe outro cartão ou o Pix e chama `POST /api/pedidos/{id}/tentativas`. O mesmo pedido ganha uma transação nova e uma saga nova, e cada tentativa fica registrada no pedido com o resultado e o motivo. Só um pedido em `PAGAMENTO_RECUSADO` aceita outra tentativa: um pedido sem estoque não se resolve trocando o cartão, e um pedido concluído seria cobrado duas vezes. Quando o fim de uma saga chega, o pedido-service confere se a transação é a da tentativa atual; uma mensagem atrasada de uma tentativa antiga fica registrada no histórico, mas não muda o status. Dois cliques ao mesmo tempo em "pagar" são barrados pelo `@Version` do pedido: o segundo recebe `409 TENTATIVA_EM_ANDAMENTO`.
+
+**Devolver um pedido entregue.** O `POST /api/pedidos/{id}/devolucao` usa a mesma compensação da saga, na transação da compra: cancela a NF-e, estorna o pagamento e devolve os livros ao estoque. O pedido passa por `DEVOLVENDO` e termina em `DEVOLVIDO`. A entrega é simulada: todo pedido concluído aparece como entregue.
 
 Cada serviço responde com um status, e o orquestrador decide o próximo passo a partir dele:
 
@@ -207,7 +257,7 @@ Cada serviço responde com um status, e o orquestrador decide o próximo passo a
 - `ROLLBACK_PENDENTE`: a etapa falhou. O orquestrador manda o mesmo serviço desfazer o que fez.
 - `FALHA`: a etapa foi desfeita. O orquestrador volta para a etapa anterior, até chegar ao início.
 
-Exemplo de um pedido pago com um cartão vencido:
+Exemplo de um pedido com o cartão recusado:
 
 ```mermaid
 sequenceDiagram
@@ -219,7 +269,7 @@ sequenceDiagram
 
     Note over V,E: validação e baixa de estoque já aprovadas
     O->>G: pagamento-sucesso
-    G->>O: ROLLBACK_PENDENTE (cartão vencido)
+    G->>O: ROLLBACK_PENDENTE (cartão recusado)
     O->>G: pagamento-falha
     G->>O: FALHA (pagamento recusado, nada a estornar)
     O->>E: estoque-falha
@@ -271,6 +321,10 @@ erDiagram
     PEDIDO {
         objectId _id PK
         array itens "livro e quantidade"
+        string formaPagamento "CARTAO ou PIX"
+        object enderecoEntrega "cópia do endereço escolhido"
+        string status "o que o cliente vê"
+        array tentativas "uma por pagamento"
         string transacaoId
         decimal128 valorTotal "o total final fica no evento"
         int quantidadeTotal
@@ -318,9 +372,28 @@ erDiagram
         varchar transacao_id "vem do evento"
         integer quantidade_total
         numeric valor_total "NUMERIC(10,2)"
-        varchar status "APROVADO, RECUSADO ou ESTORNADO"
+        varchar status "PENDENTE, AGUARDANDO_PAGAMENTO, APROVADO, RECUSADO, EXPIRADO, ESTORNO_PENDENTE ou ESTORNADO"
+        varchar forma "CARTAO ou PIX"
+        varchar mp_ordem_id "ordem no Mercado Pago"
+        varchar status_detalhe "motivo informado pelo Mercado Pago"
+        integer parcelas
+        numeric valor_pago
+        text pix_copia_e_cola
+        timestamp expira_em "prazo do Pix"
+        bigint versao "controle de concorrência (@Version)"
         timestamp criado_em
         timestamp atualizado_em
+    }
+    MERCADO_PAGO_RESPOSTA {
+        bigint id PK
+        varchar transacao_id "liga ao pagamento, sem chave estrangeira"
+        varchar ordem_id
+        varchar operacao
+        integer http_status
+        varchar status
+        varchar status_detalhe
+        jsonb resposta "resposta do Mercado Pago"
+        timestamp criado_em
     }
 ```
 
@@ -360,6 +433,7 @@ erDiagram
 ```mermaid
 erDiagram
     USUARIO ||--o{ RECUPERACAO_SENHA : "pede"
+    USUARIO ||--o{ ENDERECO_ENTREGA : "salva"
     USUARIO {
         bigint id PK
         varchar nome
@@ -382,12 +456,25 @@ erDiagram
         timestamp expira_em
         timestamp usado_em "uso único"
     }
+    ENDERECO_ENTREGA {
+        bigint id PK
+        bigint usuario_id FK
+        varchar cep
+        varchar rua
+        varchar numero
+        varchar complemento
+        varchar bairro
+        varchar cidade
+        varchar estado
+        timestamp criado_em
+    }
 ```
 
 ```
 Estoque (1) ──── (N) MovimentacaoEstoque
 Pedido  (1) ──── (N) Evento                 referência pelo pedidoId, sem chave estrangeira
 Usuario (1) ──── (N) RecuperacaoSenha
+Usuario (1) ──── (N) EnderecoEntrega
 ```
 
 ## Decisões que tomei
@@ -483,6 +570,7 @@ frontend/src/
 ├── catalogo/         livros e estoque
 ├── carrinho/
 ├── checkout/
+├── pagamento/        cartão e Pix com o Mercado Pago
 ├── pedido/           acompanhamento do pedido
 └── compartilhado/    cliente HTTP, componentes e estilos usados por todos
 ```
@@ -491,7 +579,7 @@ Para rodar o front, com os serviços já de pé nas portas padrão:
 
 ```bash
 cd frontend
-npm install
+npm ci
 npm run dev
 ```
 
@@ -507,7 +595,8 @@ Cada serviço tem o próprio Swagger em `http://localhost:<porta>/swagger-ui.htm
 |---|---|---|
 | POST | `/api/pedidos` | Cria o pedido e inicia a saga |
 | GET | `/api/pedidos/{id}` | Status do pedido, motivo da falha e tentativas de pagamento |
-| POST | `/api/pedidos/{id}/tentativas` | Paga de novo um pedido com o pagamento recusado, com outro cartão: `{ "cartaoId": 2 }` |
+| POST | `/api/pedidos/{id}/tentativas` | Paga de novo um pedido com o pagamento recusado, trocando o cartão ou a forma: `{ "formaPagamento": "PIX" }` |
+| POST | `/api/pedidos/{id}/devolucao` | Devolve um pedido concluído: cancela a NF-e, estorna o pagamento e repõe o estoque |
 | GET | `/api/eventos?pedidoId=` | Último evento do pedido |
 | GET | `/api/eventos?transacaoId=` | Último evento da transação |
 | GET | `/api/eventos/todos` | Todos os eventos, do mais recente para o mais antigo |
@@ -519,9 +608,19 @@ Corpo do `POST /api/pedidos`:
   "itens": [
     { "livro": { "codigo": "DOM_CASMURRO", "valorUnitario": 39.90 }, "quantidade": 2 },
     { "livro": { "codigo": "IRACEMA", "valorUnitario": 25.00 }, "quantidade": 1 }
-  ]
+  ],
+  "formaPagamento": "CARTAO",
+  "cartao": { "token": "<token do Mercado Pago>", "bandeira": "master", "tipo": "credit_card", "parcelas": 3 },
+  "enderecoEntrega": {
+    "cep": "01001000", "rua": "Praça da Sé", "numero": "100", "complemento": null,
+    "bairro": "Sé", "cidade": "São Paulo", "estado": "SP"
+  }
 }
 ```
+
+No Pix, mande `"formaPagamento": "PIX"` sem o `cartao`. O token só é gerado pelo formulário do site.
+
+O pedido guarda uma cópia do endereço de entrega escolhido, como faz com o preço: se o cliente alterar ou apagar o endereço depois, o pedido continua com o endereço da compra. O endereço não viaja no evento da saga.
 
 O `valorTotal` vem zerado na resposta do `POST`. Quem calcula é o pagamento, e o valor aparece no evento final.
 
@@ -535,6 +634,13 @@ O `valorTotal` vem zerado na resposta do `POST`. Quem calcula é o pagamento, e 
 | POST | `/api/usuarios/redefinir-senha` | não | Troca a senha com o token de recuperação |
 | GET | `/api/endereco/{cep}` | não | Consulta o endereço no ViaCEP |
 | DELETE | `/api/sessao` | sim | Logout: invalida o token e apaga o cookie |
+| GET | `/api/usuarios/me` | sim | Dados do usuário logado; o front usa para manter a sessão ao recarregar a página |
+| GET | `/api/usuarios/me/enderecos` | sim | Endereços de entrega salvos (o do cadastro é o primeiro) |
+| POST | `/api/usuarios/me/enderecos` | sim | Salva um endereço de entrega; no máximo 2 por usuário (`409 LIMITE_DE_ENDERECOS`) |
+| PUT | `/api/usuarios/me/enderecos/{id}` | sim | Altera um endereço do próprio usuário |
+| DELETE | `/api/usuarios/me/enderecos/{id}` | sim | Apaga um endereço do próprio usuário |
+
+O cadastro e os endereços de entrega consultam o CEP no ViaCEP. Se ele estiver fora do ar ou demorar demais, aceitam o endereço digitado pelo cliente em `enderecoInformado` (rua, bairro, cidade e estado). Um CEP inexistente continua sendo recusado.
 
 Corpo do cadastro e do login:
 
@@ -553,9 +659,13 @@ O login responde com `id`, `nome` e `email`. O token não vem no corpo, só no c
 | Serviço | Método | Endpoint | O que faz |
 |---|---|---|---|
 | validacao-livro | POST | `/api/livros` | Cadastra o livro no catálogo e avisa o estoque pelo Kafka |
-| validacao-livro | GET | `/api/livros` | Lista o catálogo |
+| validacao-livro | GET | `/api/livros` | Lista o catálogo com autor, categoria, descrição e capa (público) |
+| validacao-livro | GET | `/api/livros/{codigo}` | Detalhe de um livro (público) |
 | estoque | POST | `/api/estoques/entradas` | Soma uma entrada ao estoque de um livro |
-| estoque | GET | `/api/estoques` | Lista o estoque |
+| estoque | GET | `/api/estoques` | Lista a quantidade exata do estoque (operador e admin) |
+| estoque | GET | `/api/estoques/disponibilidade` | Situação de cada livro para a vitrine: `DISPONIVEL`, `ULTIMAS_UNIDADES` ou `ESGOTADO` (público) |
+
+As capas vêm da API pública de capas do Open Library (`covers.openlibrary.org`), pelo id da capa guardado no catálogo.
 
 Os erros seguem sempre o mesmo formato:
 
@@ -567,7 +677,11 @@ Os erros seguem sempre o mesmo formato:
 
 As conexões vêm de variáveis de ambiente, com valores padrão para rodar local: `KAFKA_BROKER` em todos os serviços, `MONGO_DB_URI` no pedido, e `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER` e `DB_PASSWORD` nos serviços com Postgres. No `docker-compose.yml` elas já apontam para os containers.
 
-No usuario-service, `JWT_SECRET` é o segredo que assina os tokens (pelo menos 32 caracteres) e `SESSAO_COOKIE_SEGURO=true` faz o cookie só trafegar por https. Os dois têm valor padrão de desenvolvimento; em produção, o segredo tem que vir de fora do código.
+No usuario-service, `JWT_SECRET` é o segredo que criptografa os tokens (pelo menos 32 caracteres) e `SESSAO_COOKIE_SEGURO=true` faz o cookie só trafegar por https. Os dois têm valor padrão de desenvolvimento; em produção, o segredo tem que vir de fora do código.
+
+No pagamento-service, o `.env` também aceita `MP_PIX_PRAZO` (prazo do Pix na loja, `PT6M`) e `MP_PIX_ESPERA_TESTE`, que adia a primeira consulta do Pix para dar tempo de ver o QR Code no modo de teste.
+
+Em redes com proxy que inspeciona o HTTPS, o Java dentro do container não confia no certificado que o proxy coloca no lugar do certificado do site, e a consulta de CEP falha com `PKIX path building failed`. Para isso, a pasta `certificados/` é montada no usuario-service, que importa os `.crt` dela ao subir. Coloque ali o certificado raiz da sua rede; o passo a passo está em `certificados/README.md`. Os certificados não vão para o Git.
 
 ## O que ainda falta
 
@@ -577,7 +691,7 @@ No usuario-service, `JWT_SECRET` é o segredo que assina os tokens (pelo menos 3
 - O pedido-service só grava o evento no início e no fim, então enquanto a saga roda o `GET /api/eventos` não mostra as etapas já concluídas.
 - Se o estorno do pagamento ou a devolução do estoque falharem por um erro de negócio, o serviço responde `FALHA` e a saga continua voltando como se a compensação tivesse dado certo.
 - Não existe prazo para uma saga parada: se um serviço nunca responder, ninguém percebe.
-- Os testes de integração cobrem o pagamento e o estoque; a validação e o orquestrador ainda só têm testes unitários.
+- Os testes de integração cobrem o pedido, o pagamento, o estoque e a NF-e; a validação, o orquestrador e o usuário ainda só têm testes unitários.
 - As mensagens que vão para a DLT ficam guardadas, mas ainda não tem como reenviar depois de corrigir o problema.
 - Observabilidade (logs centralizados e rastreio da saga entre os serviços) fica para uma próxima versão, provavelmente com Elastic.
 - O cadastro de usuário ainda não limita tentativas por IP, então um robô consegue testar quais e-mails têm conta. A correção completa é confirmar o cadastro por e-mail, que depende de o projeto passar a enviar e-mails.

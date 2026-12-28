@@ -23,6 +23,8 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 
 import com.livraria.usuario.endereco.Endereco;
 import com.livraria.usuario.endereco.EnderecoService;
+import com.livraria.usuario.entrega.EnderecoEntrega;
+import com.livraria.usuario.entrega.EnderecoEntregaRepository;
 import com.livraria.usuario.seguranca.JwtService;
 import com.livraria.usuario.shared.exception.CampoObrigatorioException;
 import com.livraria.usuario.usuario.dto.LoginRequest;
@@ -61,6 +63,9 @@ class UsuarioServiceTest {
     private EnderecoService enderecoService;
 
     @Mock
+    private EnderecoEntregaRepository enderecoEntregaRepository;
+
+    @Mock
     private JwtService jwtService;
 
     private UsuarioService usuarioService;
@@ -68,13 +73,13 @@ class UsuarioServiceTest {
     @BeforeEach
     void criarService() {
         usuarioService = new UsuarioService(usuarioRepository, recuperacaoRepository,
-                enderecoService, jwtService, new ControleDeTentativas(60, RELOGIO), RELOGIO, 30);
+                enderecoService, enderecoEntregaRepository, jwtService, new ControleDeTentativas(60, RELOGIO), RELOGIO, 30);
     }
 
     @Test
     void cadastra_completando_o_endereco_do_viacep_com_numero_e_complemento() {
         when(usuarioRepository.findByEmail(EMAIL)).thenReturn(Optional.empty());
-        when(enderecoService.buscar("01001-000")).thenReturn(enderecoDoCep());
+        when(enderecoService.resolver("01001-000", null)).thenReturn(enderecoDoCep());
         devolverOUsuarioSalvo();
 
         UsuarioDTO cadastrado = usuarioService.cadastrar(requisicao());
@@ -88,7 +93,7 @@ class UsuarioServiceTest {
     @Test
     void nao_guarda_a_senha_em_claro() {
         when(usuarioRepository.findByEmail(EMAIL)).thenReturn(Optional.empty());
-        when(enderecoService.buscar("01001-000")).thenReturn(enderecoDoCep());
+        when(enderecoService.resolver("01001-000", null)).thenReturn(enderecoDoCep());
         devolverOUsuarioSalvo();
 
         usuarioService.cadastrar(requisicao());
@@ -97,6 +102,28 @@ class UsuarioServiceTest {
         verify(usuarioRepository).save(capturado.capture());
 
         assertThat(capturado.getValue().getSenha()).isNotEqualTo(SENHA).startsWith("$2");
+    }
+
+    @Test
+    void o_endereco_do_cadastro_vira_o_primeiro_endereco_de_entrega() {
+        when(usuarioRepository.findByEmail(EMAIL)).thenReturn(Optional.empty());
+        when(enderecoService.resolver("01001-000", null)).thenReturn(enderecoDoCep());
+        devolverOUsuarioSalvo();
+
+        usuarioService.cadastrar(requisicao());
+
+        ArgumentCaptor<EnderecoEntrega> capturado = ArgumentCaptor.forClass(EnderecoEntrega.class);
+        verify(enderecoEntregaRepository).save(capturado.capture());
+        assertThat(capturado.getValue().getNumero()).isEqualTo("100");
+        assertThat(capturado.getValue().getCidade()).isEqualTo("Sao Paulo");
+    }
+
+    @Test
+    void busca_os_dados_do_usuario_logado() {
+        Usuario usuario = umUsuarioSalvo();
+        when(usuarioRepository.findById(1L)).thenReturn(Optional.of(usuario));
+
+        assertThat(usuarioService.buscar(1L).email()).isEqualTo(EMAIL);
     }
 
     @Test
@@ -112,7 +139,7 @@ class UsuarioServiceTest {
     @Test
     void senha_fora_do_padrao_para_antes_de_tudo() {
         UsuarioRequest request = new UsuarioRequest(
-                "Usuario", "Teste", EMAIL, "123456", "01001-000", "100", null);
+                "Usuario", "Teste", EMAIL, "123456", "01001-000", "100", null, null);
 
         assertThatThrownBy(() -> usuarioService.cadastrar(request))
                 .isInstanceOf(SenhaForaDoPadraoException.class);
@@ -123,7 +150,7 @@ class UsuarioServiceTest {
     @Test
     void email_invalido_para_antes_de_tudo() {
         UsuarioRequest request = new UsuarioRequest(
-                "Usuario", "Teste", "usuario", SENHA, "01001-000", "100", null);
+                "Usuario", "Teste", "usuario", SENHA, "01001-000", "100", null, null);
 
         assertThatThrownBy(() -> usuarioService.cadastrar(request))
                 .isInstanceOf(EmailInvalidoException.class);
@@ -134,7 +161,7 @@ class UsuarioServiceTest {
     @Test
     void numero_do_endereco_em_branco_reclama() {
         UsuarioRequest request = new UsuarioRequest(
-                "Usuario", "Teste", EMAIL, SENHA, "01001-000", "  ", null);
+                "Usuario", "Teste", EMAIL, SENHA, "01001-000", "  ", null, null);
 
         assertThatThrownBy(() -> usuarioService.cadastrar(request))
                 .isInstanceOf(CampoObrigatorioException.class);
@@ -274,7 +301,7 @@ class UsuarioServiceTest {
     @Test
     void cadastro_novo_nasce_como_cliente() {
         when(usuarioRepository.findByEmail(EMAIL)).thenReturn(Optional.empty());
-        when(enderecoService.buscar("01001-000")).thenReturn(enderecoDoCep());
+        when(enderecoService.resolver("01001-000", null)).thenReturn(enderecoDoCep());
         devolverOUsuarioSalvo();
 
         UsuarioDTO cadastrado = usuarioService.cadastrar(requisicao());
@@ -319,7 +346,7 @@ class UsuarioServiceTest {
     }
 
     private UsuarioRequest requisicao() {
-        return new UsuarioRequest("Usuario", "Teste", EMAIL, SENHA, "01001-000", "100", "apto 42");
+        return new UsuarioRequest("Usuario", "Teste", EMAIL, SENHA, "01001-000", "100", "apto 42", null);
     }
 
     private Endereco enderecoDoCep() {

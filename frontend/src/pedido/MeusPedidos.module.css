@@ -1,0 +1,169 @@
+.pagina {
+  max-width: 1080px;
+  margin: 0 auto;
+  padding: 24px 20px 64px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.titulo {
+  margin: 0;
+  font-size: 1.7rem;
+  font-weight: 500;
+}
+
+.subtitulo {
+  margin: 0;
+  color: var(--cor-texto-suave);
+}
+
+.cartao {
+  border: 1px solid var(--cor-borda);
+  border-radius: var(--raio);
+  background: var(--cor-superficie);
+  overflow: hidden;
+}
+
+.topo {
+  display: flex;
+  align-items: center;
+  gap: 32px;
+  flex-wrap: wrap;
+  padding: 12px 20px;
+  background: #f0eee8;
+  font-size: 0.85rem;
+}
+
+.topo div {
+  display: flex;
+  flex-direction: column;
+}
+
+.rotulo {
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--cor-texto-suave);
+}
+
+.situacao {
+  margin-left: auto;
+  padding: 3px 12px;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.concluido {
+  background: #e7f3e2;
+  color: var(--cor-sucesso);
+}
+
+.falhou {
+  background: var(--cor-erro-fundo);
+  color: var(--cor-erro);
+}
+
+.andamento {
+  background: var(--cor-aviso-fundo);
+  color: var(--cor-aviso);
+}
+
+.corpo {
+  display: flex;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 16px 20px;
+}
+
+.itens {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.itens li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.itens li span:last-child {
+  display: flex;
+  flex-direction: column;
+}
+
+.itens small {
+  color: var(--cor-texto-suave);
+}
+
+.capa {
+  display: block;
+  width: 48px;
+  flex-shrink: 0;
+}
+
+.acoes {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 220px;
+}
+
+.botao {
+  padding: 9px 18px;
+  border: none;
+  border-radius: 999px;
+  background: var(--cor-acao);
+  color: var(--cor-acao-texto);
+  font-weight: 700;
+  text-align: center;
+  text-decoration: none;
+}
+
+.botaoSecundario {
+  padding: 8px 18px;
+  border: 1px solid var(--cor-borda-forte);
+  border-radius: 999px;
+  background: var(--cor-superficie);
+  font-weight: 600;
+}
+
+.saga {
+  padding: 12px 20px 16px;
+  border-top: 1px solid var(--cor-borda);
+}
+
+.tituloSaga {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  margin: 0 0 8px;
+  font-size: 1rem;
+}
+
+.tituloSaga small {
+  font-size: 0.75rem;
+  font-weight: 400;
+  color: var(--cor-texto-suave);
+  overflow-wrap: anywhere;
+}
+
+.erro {
+  margin: 0;
+  color: var(--cor-erro);
+}
+
+@media (max-width: 760px) {
+  .corpo {
+    flex-direction: column;
+  }
+
+  .situacao {
+    margin-left: 0;
+  }
+}

@@ -30,6 +30,11 @@ public class UsuarioController {
         return ResponseEntity.status(HttpStatus.CREATED).body(cadastrado);
     }
 
+    @GetMapping("/me")
+    public UsuarioDTO eu() {
+        return usuarioService.buscar(usuarioAutenticado.id());
+    }
+
     @PostMapping("/login")
     public ResponseEntity<LoginResponseDTO> login(@RequestBody LoginRequest request) {
         LoginResponseDTO login = usuarioService.login(request);

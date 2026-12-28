@@ -12,7 +12,9 @@
       }
     ],
     "usuarioId": 7,
-    "cartaoId": 1,
+    "emailComprador": "leitor@livraria.com",
+    "formaPagamento": "CARTAO",
+    "cartao": { "token": "token-1", "bandeira": "master", "tipo": "credit_card", "parcelas": 1 },
     "transacaoId": "transacao-1",
     "valorTotal": 79.80,
     "quantidadeTotal": 2,

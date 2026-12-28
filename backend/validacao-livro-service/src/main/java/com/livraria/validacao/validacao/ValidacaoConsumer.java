@@ -6,6 +6,7 @@ import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Component;
 
 import com.livraria.validacao.saga.ConversorJson;
+import com.livraria.validacao.saga.Evento;
 
 @Component
 public class ValidacaoConsumer {
@@ -22,13 +23,15 @@ public class ValidacaoConsumer {
 
     @KafkaListener(topics = "${app.kafka.topico.validacao-livro-sucesso}")
     public void validar(String payload) {
-        log.info("Recebendo evento para validar livros: {}", payload);
-        validacaoService.validar(conversorJson.paraEvento(payload));
+        Evento evento = conversorJson.paraEvento(payload);
+        log.info("Recebendo evento para validar livros (transacao {})", evento.getTransacaoId());
+        validacaoService.validar(evento);
     }
 
     @KafkaListener(topics = "${app.kafka.topico.validacao-livro-falha}")
     public void desfazer(String payload) {
-        log.info("Recebendo evento de rollback da validacao de livros: {}", payload);
-        validacaoService.desfazer(conversorJson.paraEvento(payload));
+        Evento evento = conversorJson.paraEvento(payload);
+        log.info("Recebendo evento de rollback da validacao de livros (transacao {})", evento.getTransacaoId());
+        validacaoService.desfazer(evento);
     }
 }

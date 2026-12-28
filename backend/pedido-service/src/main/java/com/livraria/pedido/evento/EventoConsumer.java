@@ -22,7 +22,8 @@ public class EventoConsumer {
 
     @KafkaListener(topics = "${app.kafka.topico.notificar-fim}")
     public void notificarFim(String payload) {
-        log.info("Recebendo notificacao de fim da saga: {}", payload);
-        eventoService.notificarFim(conversorJson.paraEvento(payload));
+        Evento evento = conversorJson.paraEvento(payload);
+        log.info("Recebendo notificacao de fim da saga (transacao {})", evento.getTransacaoId());
+        eventoService.notificarFim(evento);
     }
 }

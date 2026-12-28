@@ -5,7 +5,7 @@ public enum SituacaoEstoque {
     ULTIMAS_UNIDADES,
     ESGOTADO;
 
-    private static final int LIMITE_DE_ULTIMAS_UNIDADES = 3;
+    private static final int LIMITE_DE_ULTIMAS_UNIDADES = 5;
 
     public static SituacaoEstoque de(int disponivel) {
         if (disponivel <= 0) {

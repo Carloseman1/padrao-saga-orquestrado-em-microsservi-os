@@ -10,6 +10,7 @@ import java.util.Map;
 import com.fasterxml.jackson.annotation.JsonAnyGetter;
 import com.fasterxml.jackson.annotation.JsonAnySetter;
 
+import com.livraria.pagamento.pagamento.FormaPagamento;
 import lombok.AccessLevel;
 import lombok.Data;
 import lombok.Getter;
@@ -21,7 +22,9 @@ public class Pedido {
     private String id;
     private List<ItemPedido> itens;
     private Long usuarioId;
-    private Long cartaoId;
+    private String emailComprador;
+    private FormaPagamento formaPagamento;
+    private DadosCartao cartao;
     private String transacaoId;
     private BigDecimal valorTotal;
     private int quantidadeTotal;
