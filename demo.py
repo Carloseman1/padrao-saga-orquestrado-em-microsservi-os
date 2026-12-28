@@ -6,17 +6,19 @@ import sys
 import time
 import urllib.error
 import urllib.request
-from datetime import date, datetime
+from datetime import datetime
 
 API = "http://localhost:3000/api"
 USUARIOS = "http://localhost:8093/api/usuarios"
-CARTOES = "http://localhost:8091/api/cartoes"
 CLIENTE = ("cliente@livraria.com", "Cliente@123")
-ADMIN = ("admin@livraria.com", "Admin@123")
-CARTAO_DE_TESTE = "4111111111111111"
+PIX = {"formaPagamento": "PIX"}
+CARTAO_RECUSADO = {
+    "formaPagamento": "CARTAO",
+    "cartao": {"token": "token-invalido", "bandeira": "master", "tipo": "credit_card", "parcelas": 1},
+}
 MONGO_EXPRESS = "http://localhost:8082/db/pedido-db"
 REDPANDA = "http://localhost:8081/topics"
-TEMPO_LIMITE_SEGUNDOS = 30
+TEMPO_LIMITE_SEGUNDOS = 90
 INTERVALO_SEGUNDOS = 0.5
 KAFKA_BIN = "/opt/kafka/bin"
 KAFKA_BROKER = "kafka:29092"
@@ -26,6 +28,7 @@ NOMES_DOS_SERVICOS = {
     "VALIDACAO_LIVRO_SERVICE": "Validação de livros",
     "PAGAMENTO_SERVICE": "Pagamento",
     "ESTOQUE_SERVICE": "Estoque",
+    "FISCAL_SERVICE": "Nota fiscal",
 }
 
 SIGNIFICADO_DOS_STATUS = {
@@ -52,9 +55,9 @@ CENARIOS = {
     },
     "pagamento": {
         "titulo": "Falha no pagamento",
-        "explicacao": "O cliente tenta pagar com um cartão cadastrado pelo admin. A validação e o estoque passam, o pagamento recusa, o livro volta ao estoque e a validação é desfeita.",
+        "explicacao": "O pedido leva um token de cartão inválido. A validação e o estoque passam, o pagamento recusa, o livro volta ao estoque e a validação é desfeita.",
         "itens": [item("DOM_CASMURRO", 39.90, 1)],
-        "cartao_do_admin": True,
+        "pagamento": CARTAO_RECUSADO,
     },
     "nfe": {
         "titulo": "NF-e rejeitada",
@@ -88,23 +91,8 @@ def entrar(email, senha):
     return sessao
 
 
-def cartao_de_teste(sessao, titular):
-    cartoes = chamar(sessao, "GET", CARTOES)
-    if cartoes:
-        return cartoes[0]["id"]
-
-    cartao = chamar(sessao, "POST", CARTOES, {
-        "numero": CARTAO_DE_TESTE,
-        "nomeTitular": titular,
-        "validadeMes": 12,
-        "validadeAno": date.today().year + 3,
-        "cvv": "123",
-    })
-    return cartao["id"]
-
-
-def criar_pedido(cliente, itens, cartao_id):
-    return chamar(cliente, "POST", f"{API}/pedidos", {"itens": itens, "cartaoId": cartao_id})
+def criar_pedido(cliente, itens, pagamento):
+    return chamar(cliente, "POST", f"{API}/pedidos", {"itens": itens, **pagamento})
 
 
 def saga_terminou(evento):
@@ -157,13 +145,12 @@ def mostrar_links_do_mongo(evento):
     print(f"    pedido: {MONGO_EXPRESS}/pedido/%22{evento['pedidoId']}%22")
 
 
-def rodar_cenario(nome, cliente, cartoes):
+def rodar_cenario(nome, cliente):
     cenario = CENARIOS[nome]
     print(f"\n=== {cenario['titulo']} ===")
     print(f"  {cenario['explicacao']}")
 
-    cartao_id = cartoes["admin"] if cenario.get("cartao_do_admin") else cartoes["cliente"]
-    pedido = criar_pedido(cliente, cenario["itens"], cartao_id)
+    pedido = criar_pedido(cliente, cenario["itens"], cenario.get("pagamento", PIX))
     print(f"  Pedido criado: {pedido['id']}  (transação {pedido['transacaoId']})")
     print("  Aguardando a saga terminar", end="", flush=True)
 
@@ -244,21 +231,16 @@ def main():
 
     try:
         cliente = entrar(*CLIENTE)
-        admin = entrar(*ADMIN)
-        cartoes = {
-            "cliente": cartao_de_teste(cliente, "CLIENTE DEMONSTRACAO"),
-            "admin": cartao_de_teste(admin, "ADMIN LIVRARIA"),
-        }
     except urllib.error.HTTPError as erro:
-        print(f"Falha ao preparar o login e os cartões: {erro.code} em {erro.url}")
+        print(f"Falha ao preparar o login: {erro.code} em {erro.url}")
         return 1
     except OSError:
-        print("O usuario-service ou o pagamento-service não respondeu. Suba o projeto com: py build.py")
+        print("O usuario-service não respondeu. Suba o projeto com: py build.py")
         return 1
 
     print("Cada compra aprovada baixa o estoque de verdade. Para voltar ao estoque inicial, rode py build.py --recriar.")
 
-    resultados = [rodar_cenario_dlt() if nome == "dlt" else rodar_cenario(nome, cliente, cartoes)
+    resultados = [rodar_cenario_dlt() if nome == "dlt" else rodar_cenario(nome, cliente)
                   for nome in escolhidos]
     return 0 if all(resultados) else 1
 
