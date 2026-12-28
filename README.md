@@ -1,10 +1,43 @@
 # Saga orquestrada com microsserviços
 
-Projeto de estudo do padrão Saga orquestrado. O domínio é uma livraria: um pedido passa pela validação dos livros, pela baixa de estoque, pelo pagamento e pela emissão da NF-e, cada etapa num serviço com seu próprio banco. Como não dá pra ter uma transação única entre bancos diferentes, um orquestrador coordena as etapas pelo Kafka e, se alguma falhar, manda desfazer as que já tinham rodado.
+Projeto de estudo: uma livraria online completa, da vitrine à entrega simulada, feita para resolver um problema comum em sistemas divididos em vários serviços: **o que fazer quando uma compra falha no meio do caminho**.
+
+## Resumo
+
+**O problema.** Uma compra passa por catálogo, estoque, pagamento e nota fiscal. Cada parte é um sistema separado, com o próprio banco de dados. Se o pagamento for recusado depois que o livro saiu do estoque, alguém precisa devolver esse livro. Sem isso, a loja perde venda, ou pior, cobra por algo que não vai entregar.
+
+**A solução.** Um serviço central, o orquestrador, coordena a compra etapa por etapa. Se uma delas falha, ele manda desfazer as anteriores, na ordem inversa. Esse padrão se chama **Saga orquestrada**.
+
+```mermaid
+flowchart LR
+    A[Pedido] --> B[Valida os livros] --> C[Baixa o estoque] --> D[Cobra o pagamento] --> E[Emite a nota] --> F([Pedido concluído])
+    D -. recusado .-> G[Devolve ao estoque] -.-> H([Cliente pode pagar de novo])
+```
+
+**O que dá para fazer na loja**
+
+- Buscar livros, montar o carrinho e escolher o endereço de entrega.
+- Pagar com cartão, em parcelas, ou com Pix, pelo Mercado Pago em modo de teste.
+- Acompanhar cada etapa do pedido na tela.
+- Tentar outro pagamento quando o primeiro é recusado, sem refazer o pedido.
+- Devolver um pedido entregue, o que estorna o pagamento e devolve os livros ao estoque.
+
+**O que o projeto garante**
+
+| Situação | O que acontece |
+|---|---|
+| Uma etapa falha | As anteriores são desfeitas automaticamente |
+| Um serviço sai do ar | A mensagem espera na fila e é processada quando ele volta |
+| A mesma mensagem chega duas vezes | O cliente não é cobrado duas vezes |
+| O cliente digita o cartão | O número e o CVV vão direto ao Mercado Pago e nunca passam pela livraria |
+
+**O que é simulado.** Nenhum dinheiro real circula: o Mercado Pago está em modo de teste. A emissão da nota fiscal e a entrega também são simuladas. As limitações conhecidas estão em [O que ainda falta](#o-que-ainda-falta).
+
+**Por onde continuar:** para ver funcionando, vá em [Como rodar](#como-rodar). Para entender por dentro, em [Arquitetura](#arquitetura). Para ver o raciocínio, em [Decisões que tomei](#decisões-que-tomei) e [Desafios que me travaram](#desafios-que-me-travaram).
 
 ## Tecnologias
 
-Java 21, Spring Boot 3.5, Apache Kafka, PostgreSQL 16 com Flyway, MongoDB 7 e Docker. O login usa JWT (jjwt) gravado em cookie e senha com BCrypt. O Redpanda Console sobe junto para ver as mensagens no Kafka. Os testes usam JUnit 5, Mockito e AssertJ, e os de integração do pagamento e do estoque usam Testcontainers para subir um PostgreSQL e um Kafka de verdade (precisam do Docker rodando).
+Java 21, Spring Boot 3.5, Apache Kafka, PostgreSQL 16 com Flyway, MongoDB 7 e Docker. O front é React 19 com TypeScript e Vite, e o pagamento usa a API do Mercado Pago. O login usa JWT criptografado (jjwt), gravado em cookie, e senha com BCrypt. O Redpanda Console sobe junto para ver as mensagens no Kafka. Os testes usam JUnit 5, Mockito e AssertJ, e os de integração usam Testcontainers para subir os bancos e o Kafka de verdade (precisam do Docker rodando).
 
 ## Como rodar
 
@@ -125,7 +158,7 @@ Usuário e senha dos bancos estão no `docker-compose.yml`. São só de desenvol
 
 ```mermaid
 flowchart LR
-    cliente([Cliente / Swagger])
+    cliente([Site / Swagger])
 
     subgraph pedido [pedido-service :3000]
         api[API REST]
@@ -145,6 +178,10 @@ flowchart LR
     est[estoque-service]
     pg3[(PostgreSQL<br/>estoque-db)]
 
+    fis[fiscal-service<br/>SEFAZ simulada]
+    pg5[(PostgreSQL<br/>fiscal-db)]
+    mp([Mercado Pago])
+
     usu[usuario-service]
     pg4[(PostgreSQL<br/>usuario-db)]
     viacep([ViaCEP])
@@ -162,10 +199,14 @@ flowchart LR
     kafka <--> val
     kafka <--> pag
     kafka <--> est
+    kafka <--> fis
 
     val --- pg1
     pag --- pg2
+    pag -- HTTP --> mp
+    cliente -- dados do cartão --> mp
     est --- pg3
+    fis --- pg5
 ```
 
 Na saga, quem recebe o pedido é o pedido-service. Ele grava o pedido no MongoDB e publica o evento em `inicio-saga`. Daí pra frente tudo acontece pelo Kafka, e o resultado final volta pra ele no tópico `notificar-fim`.
@@ -180,7 +221,7 @@ O fiscal-service emite e cancela a NF-e do pedido. Ele conversa com uma SEFAZ si
 
 ## Síncrono e assíncrono
 
-A regra que segui: **o usuário fala com os serviços de forma síncrona (HTTP), e os serviços falam entre si de forma assíncrona (Kafka)**. A única chamada síncrona entre sistemas é a consulta de CEP no ViaCEP.
+A regra que segui: **o usuário fala com os serviços de forma síncrona (HTTP), e os serviços falam entre si de forma assíncrona (Kafka)**. As únicas chamadas síncronas a outros sistemas são a consulta de CEP no ViaCEP e a cobrança no Mercado Pago.
 
 | Ação do usuário | Serviço | Como | O que volta na hora |
 |---|---|---|---|
@@ -194,7 +235,7 @@ A regra que segui: **o usuário fala com os serviços de forma síncrona (HTTP),
 
 **Por que a saga é assíncrona.** Se o pedido-service chamasse validação, estoque e pagamento por HTTP, o usuário esperaria os três e qualquer um fora do ar derrubaria a compra. Pelo Kafka, se o estoque cair, a mensagem espera na fila e é processada quando ele voltar. O custo é que o resultado não volta na resposta do `POST`: o cliente consulta depois no `GET /api/pedidos/{id}`.
 
-**Login sem chamada a cada requisição**. O usuario-service gera o JWT e o grava num cookie `HttpOnly` com `SameSite=Strict`. O navegador envia o cookie sozinho, e cada serviço confere a assinatura do token com o mesmo segredo, sem perguntar nada ao usuario-service. Se ele cair, quem já está logado continua comprando, só o login para. A contrapartida é que o logout só invalida o token no próprio usuario-service; nos outros ele vale até expirar, que hoje é 1 hora.
+**Login sem chamada a cada requisição**. O usuario-service gera o JWT e o grava num cookie `HttpOnly` com `SameSite=Strict`. O navegador envia o cookie sozinho, e cada serviço abre o token, que é criptografado, com o mesmo segredo, sem perguntar nada ao usuario-service. Se ele cair, quem já está logado continua comprando, só o login para. A contrapartida é que o logout só invalida o token no próprio usuario-service; nos outros ele vale até expirar, que hoje é 1 hora.
 
 **Cartão sem passar pela livraria**. Os campos do cartão são do próprio Mercado Pago, dentro da página. O navegador recebe um token de uso único, e é só ele que o pedido leva, junto com a bandeira e as parcelas. O número e o CVV nunca chegam aos serviços nem ao Kafka. A cobrança é assíncrona: na etapa de pagamento da saga, o pagamento-service cria a ordem no Mercado Pago. Se for recusada, responde `ROLLBACK_PENDENTE` e a saga se desfaz como em qualquer outra falha.
 
@@ -280,6 +321,10 @@ erDiagram
     PEDIDO {
         objectId _id PK
         array itens "livro e quantidade"
+        string formaPagamento "CARTAO ou PIX"
+        object enderecoEntrega "cópia do endereço escolhido"
+        string status "o que o cliente vê"
+        array tentativas "uma por pagamento"
         string transacaoId
         decimal128 valorTotal "o total final fica no evento"
         int quantidadeTotal
@@ -327,9 +372,28 @@ erDiagram
         varchar transacao_id "vem do evento"
         integer quantidade_total
         numeric valor_total "NUMERIC(10,2)"
-        varchar status "APROVADO, RECUSADO ou ESTORNADO"
+        varchar status "PENDENTE, AGUARDANDO_PAGAMENTO, APROVADO, RECUSADO, EXPIRADO, ESTORNO_PENDENTE ou ESTORNADO"
+        varchar forma "CARTAO ou PIX"
+        varchar mp_ordem_id "ordem no Mercado Pago"
+        varchar status_detalhe "motivo informado pelo Mercado Pago"
+        integer parcelas
+        numeric valor_pago
+        text pix_copia_e_cola
+        timestamp expira_em "prazo do Pix"
+        bigint versao "controle de concorrência (@Version)"
         timestamp criado_em
         timestamp atualizado_em
+    }
+    MERCADO_PAGO_RESPOSTA {
+        bigint id PK
+        varchar transacao_id "liga ao pagamento, sem chave estrangeira"
+        varchar ordem_id
+        varchar operacao
+        integer http_status
+        varchar status
+        varchar status_detalhe
+        jsonb resposta "resposta do Mercado Pago"
+        timestamp criado_em
     }
 ```
 
@@ -369,6 +433,7 @@ erDiagram
 ```mermaid
 erDiagram
     USUARIO ||--o{ RECUPERACAO_SENHA : "pede"
+    USUARIO ||--o{ ENDERECO_ENTREGA : "salva"
     USUARIO {
         bigint id PK
         varchar nome
@@ -391,12 +456,25 @@ erDiagram
         timestamp expira_em
         timestamp usado_em "uso único"
     }
+    ENDERECO_ENTREGA {
+        bigint id PK
+        bigint usuario_id FK
+        varchar cep
+        varchar rua
+        varchar numero
+        varchar complemento
+        varchar bairro
+        varchar cidade
+        varchar estado
+        timestamp criado_em
+    }
 ```
 
 ```
 Estoque (1) ──── (N) MovimentacaoEstoque
 Pedido  (1) ──── (N) Evento                 referência pelo pedidoId, sem chave estrangeira
 Usuario (1) ──── (N) RecuperacaoSenha
+Usuario (1) ──── (N) EnderecoEntrega
 ```
 
 ## Decisões que tomei
@@ -599,7 +677,7 @@ Os erros seguem sempre o mesmo formato:
 
 As conexões vêm de variáveis de ambiente, com valores padrão para rodar local: `KAFKA_BROKER` em todos os serviços, `MONGO_DB_URI` no pedido, e `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER` e `DB_PASSWORD` nos serviços com Postgres. No `docker-compose.yml` elas já apontam para os containers.
 
-No usuario-service, `JWT_SECRET` é o segredo que assina os tokens (pelo menos 32 caracteres) e `SESSAO_COOKIE_SEGURO=true` faz o cookie só trafegar por https. Os dois têm valor padrão de desenvolvimento; em produção, o segredo tem que vir de fora do código.
+No usuario-service, `JWT_SECRET` é o segredo que criptografa os tokens (pelo menos 32 caracteres) e `SESSAO_COOKIE_SEGURO=true` faz o cookie só trafegar por https. Os dois têm valor padrão de desenvolvimento; em produção, o segredo tem que vir de fora do código.
 
 No pagamento-service, o `.env` também aceita `MP_PIX_PRAZO` (prazo do Pix na loja, `PT6M`) e `MP_PIX_ESPERA_TESTE`, que adia a primeira consulta do Pix para dar tempo de ver o QR Code no modo de teste.
 
@@ -613,7 +691,7 @@ Em redes com proxy que inspeciona o HTTPS, o Java dentro do container não confi
 - O pedido-service só grava o evento no início e no fim, então enquanto a saga roda o `GET /api/eventos` não mostra as etapas já concluídas.
 - Se o estorno do pagamento ou a devolução do estoque falharem por um erro de negócio, o serviço responde `FALHA` e a saga continua voltando como se a compensação tivesse dado certo.
 - Não existe prazo para uma saga parada: se um serviço nunca responder, ninguém percebe.
-- Os testes de integração cobrem o pagamento e o estoque; a validação e o orquestrador ainda só têm testes unitários.
+- Os testes de integração cobrem o pedido, o pagamento, o estoque e a NF-e; a validação, o orquestrador e o usuário ainda só têm testes unitários.
 - As mensagens que vão para a DLT ficam guardadas, mas ainda não tem como reenviar depois de corrigir o problema.
 - Observabilidade (logs centralizados e rastreio da saga entre os serviços) fica para uma próxima versão, provavelmente com Elastic.
 - O cadastro de usuário ainda não limita tentativas por IP, então um robô consegue testar quais e-mails têm conta. A correção completa é confirmar o cadastro por e-mail, que depende de o projeto passar a enviar e-mails.
