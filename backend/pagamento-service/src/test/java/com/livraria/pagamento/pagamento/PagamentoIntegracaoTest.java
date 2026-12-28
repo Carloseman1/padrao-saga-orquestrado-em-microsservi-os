@@ -3,9 +3,7 @@ package com.livraria.pagamento.pagamento;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.doAnswer;
-import static org.mockito.Mockito.doNothing;
-import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.when;
 
 import java.math.BigDecimal;
 import java.time.Duration;
@@ -19,6 +17,7 @@ import org.apache.kafka.clients.consumer.Consumer;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.clients.consumer.KafkaConsumer;
 import org.apache.kafka.common.serialization.StringDeserializer;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -30,9 +29,10 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.kafka.KafkaContainer;
 
-import com.livraria.pagamento.cartao.CartaoService;
-import com.livraria.pagamento.cartao.exceptions.CartaoVencidoException;
+import com.livraria.pagamento.mercadopago.MercadoPagoClient;
+import com.livraria.pagamento.mercadopago.dto.OrdemResponse;
 import com.livraria.pagamento.saga.ConversorJson;
+import com.livraria.pagamento.saga.DadosCartao;
 import com.livraria.pagamento.saga.Evento;
 import com.livraria.pagamento.saga.ItemPedido;
 import com.livraria.pagamento.saga.Livro;
@@ -53,7 +53,7 @@ class PagamentoIntegracaoTest {
     static KafkaContainer kafka = new KafkaContainer("apache/kafka-native:3.8.1");
 
     @MockitoBean
-    private CartaoService cartaoService;
+    private MercadoPagoClient mercadoPagoClient;
 
     @Autowired
     private PagamentoService pagamentoService;
@@ -69,6 +69,11 @@ class PagamentoIntegracaoTest {
 
     @Autowired
     private ConversorJson conversorJson;
+
+    @BeforeEach
+    void aprovarPorPadrao() {
+        when(mercadoPagoClient.criarOrdem(any(), any())).thenReturn(ordem("processed"));
+    }
 
     @Test
     void mensagem_duplicada_no_kafka_cobra_e_responde_uma_vez_so() throws Exception {
@@ -90,9 +95,11 @@ class PagamentoIntegracaoTest {
 
     @Test
     void banco_recusa_a_copia_que_passou_pela_conferencia_junto_com_a_primeira() {
-        doAnswer(invocacao -> pagamentoRepository.save(new Pagamento("pedido-corrida", "transacao-pedido-corrida",
-                1, new BigDecimal("30.00"), LocalDateTime.now())))
-                .when(cartaoService).exigirValidoParaPagamento(any(), any());
+        when(mercadoPagoClient.criarOrdem(any(), any())).thenAnswer(invocacao -> {
+            pagamentoRepository.save(new Pagamento("pedido-corrida", "transacao-pedido-corrida",
+                    1, new BigDecimal("30.00"), LocalDateTime.now()));
+            return ordem("processed");
+        });
         Evento evento = evento("pedido-corrida");
 
         pagamentoService.realizar(evento);
@@ -103,11 +110,11 @@ class PagamentoIntegracaoTest {
 
     @Test
     void copia_atrasada_de_um_pagamento_recusado_nao_cobra_depois() {
-        doThrow(new CartaoVencidoException()).when(cartaoService).exigirValidoParaPagamento(any(), any());
+        when(mercadoPagoClient.criarOrdem(any(), any())).thenReturn(ordem("failed"));
         Evento primeira = evento("pedido-recusado");
         pagamentoService.realizar(primeira);
 
-        doNothing().when(cartaoService).exigirValidoParaPagamento(any(), any());
+        when(mercadoPagoClient.criarOrdem(any(), any())).thenReturn(ordem("processed"));
         Evento atrasada = evento("pedido-recusado");
         pagamentoService.realizar(atrasada);
 
@@ -142,6 +149,10 @@ class PagamentoIntegracaoTest {
         await().atMost(Duration.ofSeconds(30)).until(() -> outboxRepository.findAll().stream()
                 .filter(mensagem -> mensagem.getChave().equals("pedido-outbox"))
                 .allMatch(mensagem -> mensagem.getEnviadoEm() != null));
+    }
+
+    private OrdemResponse ordem(String status) {
+        return new OrdemResponse("ORD1", status, null, null);
     }
 
     private long respostasNaOutbox(String pedidoId) {
@@ -182,7 +193,8 @@ class PagamentoIntegracaoTest {
         pedido.setId(pedidoId);
         pedido.setItens(List.of(new ItemPedido(new Livro("DOM_CASMURRO", new BigDecimal("30.00")), 1)));
         pedido.setUsuarioId(7L);
-        pedido.setCartaoId(1L);
+        pedido.setFormaPagamento(FormaPagamento.CARTAO);
+        pedido.setCartao(new DadosCartao("token-1", "master", "credit_card", 1));
 
         Evento evento = new Evento();
         evento.setVersao(Evento.VERSAO_ATUAL);
