@@ -1,0 +1,79 @@
+.lista {
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.88rem;
+}
+
+.etapa {
+  display: grid;
+  grid-template-columns: 70px 170px 150px minmax(0, 1fr);
+  gap: 12px;
+  align-items: center;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--cor-borda);
+}
+
+.divisor {
+  grid-column: 1 / -1;
+  margin-top: 6px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--cor-erro);
+}
+
+.tempo {
+  font-family: ui-monospace, Consolas, monospace;
+  color: var(--cor-texto-suave);
+}
+
+.servico {
+  font-weight: 600;
+}
+
+.status {
+  justify-self: start;
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.sucesso {
+  background: #e7f3e2;
+  color: var(--cor-sucesso);
+}
+
+.falhou {
+  background: var(--cor-aviso-fundo);
+  color: var(--cor-aviso);
+}
+
+.desfeito {
+  background: var(--cor-erro-fundo);
+  color: var(--cor-erro);
+}
+
+.mensagem {
+  color: var(--cor-texto-suave);
+  overflow-wrap: anywhere;
+}
+
+.vazio {
+  margin: 0;
+  color: var(--cor-texto-suave);
+}
+
+@media (max-width: 760px) {
+  .etapa {
+    grid-template-columns: 60px 1fr;
+  }
+
+  .status,
+  .mensagem {
+    grid-column: 2;
+  }
+}

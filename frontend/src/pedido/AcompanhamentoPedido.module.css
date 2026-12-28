@@ -1,0 +1,288 @@
+.pagina {
+  max-width: 1080px;
+  margin: 0 auto;
+  padding: 24px 20px 64px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.cartao {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 24px;
+  border-radius: var(--raio);
+  background: var(--cor-superficie);
+}
+
+.processando,
+.devolvendo {
+  border-top: 4px solid var(--cor-acao);
+}
+
+.concluido,
+.devolvido {
+  border-top: 4px solid var(--cor-sucesso);
+}
+
+.pagamento_recusado,
+.falhou {
+  border-top: 4px solid var(--cor-erro);
+}
+
+.numeroPedido {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--cor-texto-suave);
+  letter-spacing: 0.04em;
+}
+
+.titulo {
+  margin: 0;
+  font-family: var(--fonte-titulo);
+  font-size: 1.8rem;
+}
+
+.subtitulo {
+  margin: 0;
+  color: var(--cor-texto-suave);
+}
+
+.motivo {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: var(--raio);
+  background: var(--cor-erro-fundo);
+  color: var(--cor-erro);
+  font-size: 0.9rem;
+}
+
+.linhaDoTempo {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(100px, 1fr));
+  margin: 20px 0 4px;
+  padding: 0;
+  list-style: none;
+}
+
+.linhaDoTempo li {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  text-align: center;
+}
+
+.linhaDoTempo li::before {
+  content: '';
+  position: absolute;
+  top: 17px;
+  left: -50%;
+  width: 100%;
+  height: 4px;
+  background: var(--cor-borda);
+  z-index: 0;
+}
+
+.linhaDoTempo li:first-child::before {
+  display: none;
+}
+
+.marcador {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  border: 3px solid var(--cor-borda);
+  background: var(--cor-superficie);
+  color: #fff;
+  font-weight: 800;
+}
+
+.nomeEtapa {
+  font-size: 0.85rem;
+  color: var(--cor-texto-suave);
+}
+
+.feita::before {
+  background: var(--cor-sucesso) !important;
+}
+
+.feita .marcador {
+  border-color: var(--cor-sucesso);
+  background: var(--cor-sucesso);
+}
+
+.feita .nomeEtapa {
+  color: var(--cor-texto);
+  font-weight: 600;
+}
+
+.andamento .marcador {
+  border-color: var(--cor-acao);
+  animation: pulsar 1.2s ease-in-out infinite;
+}
+
+.andamento .nomeEtapa {
+  color: var(--cor-texto);
+  font-weight: 600;
+}
+
+.falhou .marcador {
+  border-color: var(--cor-erro);
+  background: var(--cor-erro);
+}
+
+.falhou .nomeEtapa {
+  color: var(--cor-erro);
+  font-weight: 600;
+}
+
+@keyframes pulsar {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(244, 183, 64, 0.6);
+  }
+  50% {
+    box-shadow: 0 0 0 8px rgba(244, 183, 64, 0);
+  }
+}
+
+.detalhes {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+
+.tituloSecao {
+  margin: 0;
+  font-size: 1.1rem;
+}
+
+.texto {
+  margin: 0;
+  font-size: 0.9rem;
+  line-height: 1.6;
+}
+
+.itens {
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.itens li {
+  display: grid;
+  grid-template-columns: 56px minmax(0, 1fr) auto;
+  gap: 14px;
+  align-items: center;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--cor-borda);
+}
+
+.capa {
+  display: block;
+  width: 56px;
+}
+
+.nomeItem {
+  display: flex;
+  flex-direction: column;
+}
+
+.nomeItem a {
+  color: var(--cor-link);
+  text-decoration: none;
+}
+
+.nomeItem small {
+  color: var(--cor-texto-suave);
+}
+
+.total {
+  align-self: flex-end;
+  margin: 0;
+  font-size: 1.1rem;
+}
+
+.tentativas {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 0.85rem;
+}
+
+.tentativas li {
+  display: flex;
+  flex-direction: column;
+}
+
+.tentativas small {
+  color: var(--cor-texto-suave);
+}
+
+.aprovada {
+  color: var(--cor-sucesso);
+  font-weight: 700;
+}
+
+.recusada {
+  color: var(--cor-erro);
+  font-weight: 700;
+}
+
+.botaoPrincipal {
+  padding: 10px 22px;
+  border: none;
+  border-radius: 999px;
+  background: var(--cor-acao);
+  color: var(--cor-acao-texto);
+  font-weight: 700;
+}
+
+.botaoPrincipal:disabled {
+  opacity: 0.7;
+  cursor: wait;
+}
+
+.botaoSecundario {
+  padding: 9px 18px;
+  border: 1px solid var(--cor-borda-forte);
+  border-radius: 999px;
+  background: var(--cor-superficie);
+  font-weight: 600;
+}
+
+.acoes {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.erro {
+  margin: 0;
+  color: var(--cor-erro);
+}
+
+@media (max-width: 760px) {
+  .detalhes {
+    grid-template-columns: 1fr;
+  }
+
+  .linhaDoTempo {
+    row-gap: 20px;
+  }
+}
