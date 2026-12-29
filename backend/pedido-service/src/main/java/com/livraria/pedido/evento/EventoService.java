@@ -4,6 +4,7 @@ import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.List;
 
+import com.livraria.pedido.devolucao.DevolucaoRepository;
 import com.livraria.pedido.pedido.Pedido;
 import com.livraria.pedido.pedido.PedidoRepository;
 import com.livraria.pedido.pedido.exceptions.PedidoNaoEncontradoException;
@@ -23,13 +24,15 @@ public class EventoService {
 
     private final EventoRepository eventoRepository;
     private final PedidoRepository pedidoRepository;
+    private final DevolucaoRepository devolucaoRepository;
     private final TransactionTemplate transacao;
     private final Clock clock;
 
     public EventoService(EventoRepository eventoRepository, PedidoRepository pedidoRepository,
-                         TransactionTemplate transacao, Clock clock) {
+                         DevolucaoRepository devolucaoRepository, TransactionTemplate transacao, Clock clock) {
         this.eventoRepository = eventoRepository;
         this.pedidoRepository = pedidoRepository;
+        this.devolucaoRepository = devolucaoRepository;
         this.transacao = transacao;
         this.clock = clock;
     }
@@ -52,7 +55,7 @@ public class EventoService {
                 .orElseThrow(PedidoNaoEncontradoException::new);
 
         boolean atualizado = evento.foiDevolucao()
-                ? pedido.concluirDevolucao(evento.getTransacaoId())
+                ? concluirDevolucao(pedido, evento)
                 : pedido.finalizar(evento.getTransacaoId(), evento.resultado(), evento.motivo(), agora());
 
         if (atualizado) {
@@ -62,6 +65,18 @@ public class EventoService {
 
         log.warn("Fim de saga ignorado no pedido {}: a transacao {} nao e a " +
                 "tentativa atual ou ja foi finalizada", evento.getPedidoId(), evento.getTransacaoId());
+    }
+
+    private boolean concluirDevolucao(Pedido pedido, Evento evento) {
+        if (!pedido.concluirDevolucao(evento.getTransacaoId())) {
+            return false;
+        }
+
+        devolucaoRepository.findByPedidoId(pedido.getId()).ifPresent(devolucao -> {
+            devolucao.concluir(agora());
+            devolucaoRepository.save(devolucao);
+        });
+        return true;
     }
 
     private LocalDateTime agora() {

@@ -12,6 +12,8 @@ import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import com.livraria.pedido.devolucao.Devolucao;
+import com.livraria.pedido.devolucao.DevolucaoRepository;
 import com.livraria.pedido.evento.Evento;
 import com.livraria.pedido.evento.EventoService;
 import com.livraria.pedido.evento.dto.FiltrosEvento;
@@ -22,14 +24,16 @@ import com.livraria.pedido.saga.SagaProducer;
 public class PedidoService {
 
     private final PedidoRepository pedidoRepository;
+    private final DevolucaoRepository devolucaoRepository;
     private final EventoService eventoService;
     private final SagaProducer sagaProducer;
     private final TransactionTemplate transacao;
     private final Clock clock;
 
-    public PedidoService(PedidoRepository pedidoRepository, EventoService eventoService,
-                         SagaProducer sagaProducer, TransactionTemplate transacao, Clock clock) {
+    public PedidoService(PedidoRepository pedidoRepository, DevolucaoRepository devolucaoRepository,
+                         EventoService eventoService, SagaProducer sagaProducer, TransactionTemplate transacao, Clock clock) {
         this.pedidoRepository = pedidoRepository;
+        this.devolucaoRepository = devolucaoRepository;
         this.eventoService = eventoService;
         this.sagaProducer = sagaProducer;
         this.transacao = transacao;
@@ -65,13 +69,14 @@ public class PedidoService {
     public Pedido devolver(String pedidoId, Long usuarioId) {
         Pedido pedido = buscar(pedidoId, usuarioId);
         pedido.solicitarDevolucao();
-        Evento evento = eventoService.buscar(new FiltrosEvento(pedidoId, null), usuarioId);
-        evento.solicitarDevolucao(LocalDateTime.now(clock));
+        Evento venda = eventoService.buscar(new FiltrosEvento(null, pedido.getTransacaoId()), usuarioId);
+        LocalDateTime agora = LocalDateTime.now(clock);
 
         try {
             return transacao.execute(status -> {
                 Pedido salvo = pedidoRepository.save(pedido);
-                sagaProducer.compensar(eventoService.salvar(evento));
+                devolucaoRepository.save(new Devolucao(pedido, venda.getPedido().getValorTotal(), agora));
+                sagaProducer.compensar(eventoService.salvar(Evento.deDevolucao(venda, agora)));
                 return salvo;
             });
         } catch (OptimisticLockingFailureException ex) {

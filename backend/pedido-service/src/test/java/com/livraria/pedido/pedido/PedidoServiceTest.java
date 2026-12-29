@@ -26,6 +26,11 @@ import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import com.livraria.pedido.devolucao.Devolucao;
+import com.livraria.pedido.devolucao.DevolucaoRepository;
+import com.livraria.pedido.devolucao.StatusDevolucao;
+import com.livraria.pedido.evento.Historico;
+import com.livraria.pedido.evento.dto.FiltrosEvento;
 import com.livraria.pedido.evento.Evento;
 import com.livraria.pedido.evento.EventoService;
 import com.livraria.pedido.pedido.dto.NovaTentativaRequest;
@@ -51,6 +56,9 @@ class PedidoServiceTest {
     private PedidoRepository pedidoRepository;
 
     @Mock
+    private DevolucaoRepository devolucaoRepository;
+
+    @Mock
     private EventoService eventoService;
 
     @Mock
@@ -65,7 +73,7 @@ class PedidoServiceTest {
 
     @BeforeEach
     void criarService() {
-        pedidoService = new PedidoService(pedidoRepository, eventoService, sagaProducer,
+        pedidoService = new PedidoService(pedidoRepository, devolucaoRepository, eventoService, sagaProducer,
                 new TransactionTemplate(mock(PlatformTransactionManager.class)), OUTUBRO_DE_2026);
     }
 
@@ -276,7 +284,8 @@ class PedidoServiceTest {
         Pedido pedido = pedidoConcluido();
         when(pedidoRepository.findByIdAndUsuarioId("pedido-1", USUARIO)).thenReturn(Optional.of(pedido));
         when(pedidoRepository.save(pedido)).thenReturn(pedido);
-        when(eventoService.buscar(any(), any())).thenReturn(new Evento(pedido, LocalDateTime.now(OUTUBRO_DE_2026)));
+        Evento venda = vendaConcluida(pedido);
+        when(eventoService.buscar(new FiltrosEvento(null, "transacao-1"), USUARIO)).thenReturn(venda);
         devolverOEventoSalvo();
 
         Pedido devolvendo = pedidoService.devolver("pedido-1", USUARIO);
@@ -287,6 +296,48 @@ class PedidoServiceTest {
         assertThat(capturado.getValue().getTransacaoId()).isEqualTo("transacao-1");
         assertThat(capturado.getValue().getOrigem()).isEqualTo("PEDIDO_SERVICE");
         assertThat(capturado.getValue().getStatus()).isEqualTo("ROLLBACK_PENDENTE");
+    }
+
+    @Test
+    void devolucao_cria_outro_evento_e_nao_altera_o_da_venda() {
+        Pedido pedido = pedidoConcluido();
+        when(pedidoRepository.findByIdAndUsuarioId("pedido-1", USUARIO)).thenReturn(Optional.of(pedido));
+        when(pedidoRepository.save(pedido)).thenReturn(pedido);
+        Evento venda = vendaConcluida(pedido);
+        when(eventoService.buscar(any(), any())).thenReturn(venda);
+        devolverOEventoSalvo();
+
+        pedidoService.devolver("pedido-1", USUARIO);
+
+        ArgumentCaptor<Evento> salvo = ArgumentCaptor.forClass(Evento.class);
+        verify(eventoService).salvar(salvo.capture());
+        assertThat(salvo.getValue()).isNotSameAs(venda);
+        assertThat(salvo.getValue().getId()).isNull();
+        assertThat(salvo.getValue().getHistorico()).singleElement()
+                .satisfies(registro -> assertThat(registro.origem()).isEqualTo("PEDIDO_SERVICE"));
+        assertThat(venda.getStatus()).isEqualTo("SUCESSO");
+        assertThat(venda.getHistorico()).hasSize(1);
+    }
+
+    @Test
+    void devolucao_fica_registrada_com_o_cliente_e_o_valor_da_venda() {
+        Pedido pedido = pedidoConcluido();
+        when(pedidoRepository.findByIdAndUsuarioId("pedido-1", USUARIO)).thenReturn(Optional.of(pedido));
+        when(pedidoRepository.save(pedido)).thenReturn(pedido);
+        Evento venda = vendaConcluida(pedido);
+        when(eventoService.buscar(any(), any())).thenReturn(venda);
+        devolverOEventoSalvo();
+
+        pedidoService.devolver("pedido-1", USUARIO);
+
+        ArgumentCaptor<Devolucao> salva = ArgumentCaptor.forClass(Devolucao.class);
+        verify(devolucaoRepository).save(salva.capture());
+        assertThat(salva.getValue().getPedidoId()).isEqualTo("pedido-1");
+        assertThat(salva.getValue().getTransacaoId()).isEqualTo("transacao-1");
+        assertThat(salva.getValue().getUsuarioId()).isEqualTo(USUARIO);
+        assertThat(salva.getValue().getValor()).isEqualByComparingTo("79.80");
+        assertThat(salva.getValue().getStatus()).isEqualTo(StatusDevolucao.SOLICITADA);
+        assertThat(salva.getValue().getSolicitadaEm()).isEqualTo(LocalDateTime.now(OUTUBRO_DE_2026));
     }
 
     @Test
@@ -343,5 +394,18 @@ class PedidoServiceTest {
 
     private void devolverOEventoSalvo() {
         when(eventoService.salvar(any(Evento.class))).thenAnswer(invocacao -> invocacao.getArgument(0));
+    }
+
+    private Evento vendaConcluida(Pedido pedido) {
+        Pedido copiaDaVenda = new Pedido(List.of(DOM_CASMURRO), USUARIO, FormaPagamento.PIX, null,
+                pedido.getTransacaoId(), LocalDateTime.now(OUTUBRO_DE_2026));
+        copiaDaVenda.setId(pedido.getId());
+        copiaDaVenda.setValorTotal(new BigDecimal("79.80"));
+        Evento venda = new Evento(copiaDaVenda, LocalDateTime.now(OUTUBRO_DE_2026));
+        venda.setId("evento-da-venda");
+        venda.setStatus("SUCESSO");
+        venda.setHistorico(List.of(new Historico("ORQUESTRADOR", "SUCESSO", "Saga finalizada com sucesso.",
+                LocalDateTime.now(OUTUBRO_DE_2026))));
+        return venda;
     }
 }
