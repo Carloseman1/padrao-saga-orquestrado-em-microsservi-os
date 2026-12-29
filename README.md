@@ -249,7 +249,7 @@ No caminho feliz a ordem é validação, estoque, pagamento e NF-e. O estoque ve
 
 **Pagar de novo sem refazer o pedido.** Se o pagamento for recusado, o cliente escolhe outro cartão ou o Pix e chama `POST /api/pedidos/{id}/tentativas`. O mesmo pedido ganha uma transação nova e uma saga nova, e cada tentativa fica registrada no pedido com o resultado e o motivo. Só um pedido em `PAGAMENTO_RECUSADO` aceita outra tentativa: um pedido sem estoque não se resolve trocando o cartão, e um pedido concluído seria cobrado duas vezes. Quando o fim de uma saga chega, o pedido-service confere se a transação é a da tentativa atual; uma mensagem atrasada de uma tentativa antiga fica registrada no histórico, mas não muda o status. Dois cliques ao mesmo tempo em "pagar" são barrados pelo `@Version` do pedido: o segundo recebe `409 TENTATIVA_EM_ANDAMENTO`.
 
-**Devolver um pedido entregue.** O `POST /api/pedidos/{id}/devolucao` usa a mesma compensação da saga, na transação da compra: cancela a NF-e, estorna o pagamento e devolve os livros ao estoque. O pedido passa por `DEVOLVENDO` e termina em `DEVOLVIDO`. A entrega é simulada: todo pedido concluído aparece como entregue.
+**Devolver um pedido entregue.** O `POST /api/pedidos/{id}/devolucao` usa a mesma compensação da saga, na transação da compra: cancela a NF-e, estorna o pagamento e devolve os livros ao estoque. O pedido passa por `DEVOLVENDO` e termina em `DEVOLVIDO`, e a devolução fica registrada na coleção `devolucao`, com um evento separado do evento da venda. `DEVOLVIDO` quer dizer que a saga terminou; se o Mercado Pago demorar, o pagamento ainda fica em `ESTORNO_PENDENTE` até o estorno ser confirmado. A entrega é simulada: todo pedido concluído aparece como entregue.
 
 Cada serviço responde com um status, e o orquestrador decide o próximo passo a partir dele:
 
@@ -318,6 +318,7 @@ Cada serviço tem o próprio banco, então não existe chave estrangeira entre s
 ```mermaid
 erDiagram
     PEDIDO ||--o{ EVENTO : "acompanhado por"
+    PEDIDO ||--o| DEVOLUCAO : "pode ter"
     PEDIDO {
         objectId _id PK
         array itens "livro e quantidade"
@@ -329,6 +330,16 @@ erDiagram
         decimal128 valorTotal "o total final fica no evento"
         int quantidadeTotal
         date criadoEm
+    }
+    DEVOLUCAO {
+        objectId _id PK
+        string pedidoId UK "uma por pedido"
+        string transacaoId "a mesma da compra"
+        long usuarioId
+        decimal128 valor
+        string status "SOLICITADA ou CONCLUIDA"
+        date solicitadaEm
+        date concluidaEm
     }
     EVENTO {
         objectId _id PK
@@ -473,6 +484,7 @@ erDiagram
 ```
 Estoque (1) ──── (N) MovimentacaoEstoque
 Pedido  (1) ──── (N) Evento                 referência pelo pedidoId, sem chave estrangeira
+Pedido  (1) ──── (0..1) Devolucao           referência pelo pedidoId, sem chave estrangeira
 Usuario (1) ──── (N) RecuperacaoSenha
 Usuario (1) ──── (N) EnderecoEntrega
 ```
@@ -522,6 +534,22 @@ Algumas partes deste projeto levaram bem mais tempo do que eu esperava. Deixo aq
 **O CI estava verde com serviços que não subiam.** O filtro de autenticação lia `app.sessao-cookie-nome`, mas o `application.properties` definia `app.sessao.cookie-nome`. Por causa de um ponto no lugar de um hífen, o pedido-service e o pagamento-service não iniciavam. Nenhum teste unitário inicia a aplicação, então ninguém percebeu. Quem achou foi o primeiro teste de integração com Testcontainers, e desde então o pedido, o pagamento e o estoque têm testes que sobem PostgreSQL, MongoDB e Kafka de verdade.
 
 **O preço vinha do cliente.** Percebi pelo meu próprio `demo.py`, que mandava um livro a R$ 0,05 para simular falha no pagamento. Funcionava bem demais: qualquer um podia escolher o preço. A etapa de validação, que já consultava o catálogo, passou a trocar o preço de cada item pelo cadastrado.
+
+**A devolução apagava o rastro da venda.** Testando devoluções, percebi que o pedido tinha um documento só dele no MongoDB, mas a devolução não: ela aparecia apenas na coleção `evento`. Fui atrás e era pior do que parecia. A devolução reaproveitava o evento da compra e gravava por cima. Uma venda que deu certo passava de `SUCESSO` para `FALHA`, a data dela virava a data da devolução, e não existia lugar para consultar quem devolveu, quando e quanto.
+
+Pensei em como isso ficaria com muitos pedidos feitos e devolvidos, e a resposta foi separar as duas coisas:
+
+- A devolução ganhou a coleção `devolucao`, com pedido, cliente, valor, status e as datas de solicitação e conclusão. Um índice único garante uma devolução por pedido.
+- Ela também ganhou o próprio evento. O da venda fica intacto, e cada um conta a sua história.
+- O `transacaoId` continua sendo o da compra. É por ele que o pagamento, o estoque e a NF-e encontram o que desfazer, e é ele que liga a venda à devolução em todos os bancos.
+
+Tecnicamente a devolução é um rollback de tudo que a compra fez, mas o significado é outro: no rollback a compra não deu certo; na devolução ela deu certo e depois foi desfeita. Misturar as duas estragaria qualquer relatório.
+
+Essa revisão trouxe outros três problemas:
+
+- **A tela mostrava a devolução como falha.** Ela começa com `ROLLBACK_PENDENTE`, o mesmo status de um erro, e o front traduzia sempre como "Falhou, desfazendo". Agora ele olha também quem originou a etapa.
+- **O valor do pedido fica zerado no documento `pedido`**, porque quem calcula o total é o pagamento. O valor da devolução vem do evento da venda.
+- **Nenhuma coleção do MongoDB tinha índice.** Criei para as buscas por pedido, transação e cliente, e para a `outbox`, que é consultada a cada 500 ms.
 
 ## Estrutura
 

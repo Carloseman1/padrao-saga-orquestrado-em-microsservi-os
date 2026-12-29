@@ -56,11 +56,13 @@ public class Evento {
         this.criadoEm = agora;
     }
 
-    public void solicitarDevolucao(LocalDateTime agora) {
-        this.origem = PEDIDO;
-        this.status = ROLLBACK_PENDENTE;
-        this.historico = historico == null ? new ArrayList<>() : new ArrayList<>(historico);
-        this.historico.add(new Historico(PEDIDO, ROLLBACK_PENDENTE, "Devolução solicitada pelo cliente.", agora));
+    public static Evento deDevolucao(Evento venda, LocalDateTime agora) {
+        Evento devolucao = new Evento(venda.pedido, agora);
+        devolucao.origem = PEDIDO;
+        devolucao.status = ROLLBACK_PENDENTE;
+        devolucao.historico = new ArrayList<>();
+        devolucao.historico.add(new Historico(PEDIDO, ROLLBACK_PENDENTE, "Devolução solicitada pelo cliente.", agora));
+        return devolucao;
     }
 
     public boolean foiDevolucao() {

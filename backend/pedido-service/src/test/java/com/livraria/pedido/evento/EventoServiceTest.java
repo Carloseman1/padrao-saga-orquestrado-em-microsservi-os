@@ -25,6 +25,9 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import com.livraria.pedido.devolucao.Devolucao;
+import com.livraria.pedido.devolucao.DevolucaoRepository;
+import com.livraria.pedido.devolucao.StatusDevolucao;
 import com.livraria.pedido.evento.dto.FiltrosEvento;
 import com.livraria.pedido.evento.exceptions.EventoNaoEncontradoException;
 import com.livraria.pedido.evento.exceptions.FiltroNaoInformadoException;
@@ -50,11 +53,14 @@ class EventoServiceTest {
     @Mock
     private PedidoRepository pedidoRepository;
 
+    @Mock
+    private DevolucaoRepository devolucaoRepository;
+
     private EventoService eventoService;
 
     @BeforeEach
     void criarService() {
-        eventoService = new EventoService(eventoRepository, pedidoRepository,
+        eventoService = new EventoService(eventoRepository, pedidoRepository, devolucaoRepository,
                 new TransactionTemplate(mock(PlatformTransactionManager.class)), OUTUBRO_DE_2026);
     }
 
@@ -213,8 +219,14 @@ class EventoServiceTest {
     void fim_da_devolucao_marca_o_pedido_como_devolvido() {
         Pedido pedido = pedidoDevolvendo();
         when(pedidoRepository.findById("pedido-1")).thenReturn(Optional.of(pedido));
+        Devolucao devolucao = new Devolucao(pedido, new BigDecimal("25.00"), LocalDateTime.now(OUTUBRO_DE_2026));
+        when(devolucaoRepository.findByPedidoId("pedido-1")).thenReturn(Optional.of(devolucao));
 
         eventoService.notificarFim(fimComFalhaEm(pedido, "PEDIDO_SERVICE", "Devolução solicitada pelo cliente."));
+
+        assertThat(devolucao.getStatus()).isEqualTo(StatusDevolucao.CONCLUIDA);
+        assertThat(devolucao.getConcluidaEm()).isEqualTo(LocalDateTime.now(OUTUBRO_DE_2026));
+        verify(devolucaoRepository).save(devolucao);
 
         assertThat(pedido.getStatus()).isEqualTo(StatusPedido.DEVOLVIDO);
         assertThat(pedido.getTentativas()).hasSize(1);
