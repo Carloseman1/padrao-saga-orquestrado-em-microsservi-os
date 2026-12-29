@@ -22,6 +22,10 @@ export type EventoDaSaga = {
   }
 }
 
+export function ehDevolucao(saga: EventoDaSaga): boolean {
+  return saga.historico?.some((etapa) => etapa.origem === 'PEDIDO_SERVICE') ?? false
+}
+
 export function listarSagas(): Promise<EventoDaSaga[]> {
   return chamarApi<EventoDaSaga[]>('GET', '/api/eventos/todos')
 }

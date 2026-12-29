@@ -4,7 +4,7 @@ import { CapaLivro } from '../catalogo/CapaLivro'
 import { useCatalogo } from '../catalogo/useCatalogo'
 import { useSessao } from '../usuario/useSessao'
 import { EtapasDaSaga } from './EtapasDaSaga'
-import { listarSagas, type EventoDaSaga } from './eventosApi'
+import { ehDevolucao, listarSagas, type EventoDaSaga } from './eventosApi'
 import estilos from './MeusPedidos.module.css'
 
 const moeda = (valor: number) => valor.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
@@ -22,7 +22,7 @@ function agruparPorPedido(eventos: EventoDaSaga[]): PedidoComSagas[] {
 }
 
 function situacao(saga: EventoDaSaga): { texto: string; classe: string } {
-  if (saga.historico?.some((etapa) => etapa.origem === 'PEDIDO_SERVICE')) {
+  if (ehDevolucao(saga)) {
     return saga.status === 'FALHA'
       ? { texto: 'Devolvido', classe: estilos.concluido }
       : { texto: 'Em devolução', classe: estilos.andamento }
@@ -32,6 +32,13 @@ function situacao(saga: EventoDaSaga): { texto: string; classe: string } {
   return saga.status === 'SUCESSO'
     ? { texto: 'Concluído', classe: estilos.concluido }
     : { texto: 'Não concluído', classe: estilos.falhou }
+}
+
+function tituloDaSaga(saga: EventoDaSaga, sagas: EventoDaSaga[]): string {
+  const compras = sagas.filter((outra) => !ehDevolucao(outra))
+  if (ehDevolucao(saga)) return compras.length > 0 ? 'Devolução' : 'Compra e devolução'
+  if (compras.length > 1) return `Tentativa ${compras.length - compras.indexOf(saga)} de ${compras.length}`
+  return sagas.length > 1 ? 'Compra' : 'Etapas da saga'
 }
 
 export function MeusPedidos() {
@@ -143,10 +150,10 @@ export function MeusPedidos() {
             </div>
 
             {aberto &&
-              sagas.map((saga, indice) => (
+              sagas.map((saga) => (
                 <section key={saga.id} className={estilos.saga}>
                   <h2 className={estilos.tituloSaga}>
-                    {sagas.length > 1 ? `Tentativa ${sagas.length - indice} de ${sagas.length}` : 'Etapas da saga'}
+                    {tituloDaSaga(saga, sagas)}
                     <small>Transação {saga.transacaoId}</small>
                   </h2>
                   <EtapasDaSaga etapas={saga.historico ?? []} />
