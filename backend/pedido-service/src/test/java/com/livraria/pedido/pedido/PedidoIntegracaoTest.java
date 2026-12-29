@@ -27,6 +27,17 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.kafka.KafkaContainer;
 
+import com.livraria.pedido.devolucao.Devolucao;
+import com.livraria.pedido.devolucao.DevolucaoRepository;
+import com.livraria.pedido.devolucao.StatusDevolucao;
+import com.livraria.pedido.evento.Evento;
+import com.livraria.pedido.evento.EventoRepository;
+import com.livraria.pedido.evento.EventoService;
+import com.livraria.pedido.evento.Historico;
+import com.livraria.pedido.evento.dto.FiltrosEvento;
+import com.livraria.pedido.saga.MensagemOutbox;
+import org.springframework.data.mongodb.core.MongoTemplate;
+import org.springframework.data.mongodb.core.index.IndexInfo;
 import com.livraria.pedido.pedido.dto.NovaTentativaRequest;
 import com.livraria.pedido.pedido.dto.PedidoRequest;
 import com.livraria.pedido.saga.OutboxRepository;
@@ -51,6 +62,18 @@ class PedidoIntegracaoTest {
 
     @Autowired
     private PedidoRepository pedidoRepository;
+
+    @Autowired
+    private EventoService eventoService;
+
+    @Autowired
+    private EventoRepository eventoRepository;
+
+    @Autowired
+    private DevolucaoRepository devolucaoRepository;
+
+    @Autowired
+    private MongoTemplate mongoTemplate;
 
     @Test
     void segunda_tentativa_lida_antes_da_primeira_ser_gravada_e_recusada_pelo_banco() {
@@ -95,6 +118,50 @@ class PedidoIntegracaoTest {
             assertThat(outboxRepository.findAll()).filteredOn(mensagem -> mensagem.getChave().equals(pedido.getId()))
                     .hasSize(1);
         }
+    }
+
+    @Test
+    void devolucao_tem_registro_e_evento_proprios_e_mantem_o_evento_da_venda() {
+        Pedido pedido = pedidoService.criar(new PedidoRequest(
+                List.of(new ItemPedido(new Livro("DOM_CASMURRO", new BigDecimal("39.90")), 1)),
+                FormaPagamento.PIX, null, null), 7L, "leitor@livraria.com");
+        Evento venda = eventoService.buscar(new FiltrosEvento(pedido.getId(), null), 7L);
+        venda.getPedido().setValorTotal(new BigDecimal("39.90"));
+        encerrar(venda, "SUCESSO");
+
+        pedidoService.devolver(pedido.getId(), 7L);
+
+        Evento daDevolucao = eventoService.buscar(new FiltrosEvento(pedido.getId(), null), 7L);
+        assertThat(daDevolucao.getId()).isNotEqualTo(venda.getId());
+        assertThat(daDevolucao.getTransacaoId()).isEqualTo(venda.getTransacaoId());
+        encerrar(daDevolucao, "FALHA");
+
+        assertThat(eventoRepository.findById(venda.getId()).orElseThrow().getStatus()).isEqualTo("SUCESSO");
+        assertThat(pedidoRepository.findById(pedido.getId()).orElseThrow().getStatus())
+                .isEqualTo(StatusPedido.DEVOLVIDO);
+        Devolucao devolucao = devolucaoRepository.findByPedidoId(pedido.getId()).orElseThrow();
+        assertThat(devolucao.getStatus()).isEqualTo(StatusDevolucao.CONCLUIDA);
+        assertThat(devolucao.getValor()).isEqualByComparingTo("39.90");
+        assertThat(devolucao.getConcluidaEm()).isNotNull();
+    }
+
+    @Test
+    void indices_sao_criados_ao_iniciar() {
+        assertThat(mongoTemplate.indexOps(Pedido.class).getIndexInfo()).hasSize(2);
+        assertThat(mongoTemplate.indexOps(Evento.class).getIndexInfo()).hasSize(4);
+        assertThat(mongoTemplate.indexOps(MensagemOutbox.class).getIndexInfo()).hasSize(2);
+        assertThat(mongoTemplate.indexOps(Devolucao.class).getIndexInfo())
+                .hasSize(3)
+                .anyMatch(IndexInfo::isUnique);
+    }
+
+    private void encerrar(Evento evento, String status) {
+        List<Historico> historico = evento.getHistorico() == null
+                ? new ArrayList<>() : new ArrayList<>(evento.getHistorico());
+        historico.add(new Historico("ORQUESTRADOR", status, "Fim.", LocalDateTime.now()));
+        evento.setHistorico(historico);
+        evento.setStatus(status);
+        eventoService.notificarFim(evento);
     }
 
     private DadosCartao cartao(String token) {
